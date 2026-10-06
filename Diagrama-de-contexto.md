@@ -11,6 +11,8 @@ Este es el diagrama de contexto de Trotamundos, armado a partir del enunciado. L
 
 <h2 dir="ltr">Interacciones</h2>
 
+<h2 dir="ltr">Interacciones</h2>
+
 <div dir="ltr">
 Actor / sistema | Sentido | Qué intercambia
 -- | -- | --
@@ -22,6 +24,9 @@ Servicios de correo | Correo → Trotamundos | Correos de viaje de los usuarios 
 Redes sociales | Trotamundos → Redes | Itinerarios que el usuario decide compartir
 Agencia preferida | Trotamundos ↔ Agencia | Contexto del viaje y resolución de problemas
 
+</div>
+
+<h2 dir="ltr" style=""></h2>
 </div>
 
 <h2 dir="ltr" style="">Supuestos</h2>
