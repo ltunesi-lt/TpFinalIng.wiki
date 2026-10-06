@@ -1,0 +1,32 @@
+Este es el diagrama de contexto de Trotamundos, armado a partir del enunciado. Las flechas con punta en un solo extremo indican el sentido principal del intercambio, y las de dos puntas, intercambio en ambos sentidos.
+<img width="752" height="744" alt="imagen" src="https://github.com/user-attachments/assets/73e73e30-418d-49dc-914c-44937cb4dd68" />
+
+- **Viajero:** gestiona sus reservas por web o móvil y recibe las actualizaciones.
+- **Persona designada:** solo ve los itinerarios que le compartieron.
+- **Equipo de datos:** consume la analítica de viajes para monetizarla.
+- **Proveedores de viaje:** aerolíneas, hoteles y rentadoras. Trotamundos les pide detalles de las reservas y ellos le envían cambios y cancelaciones, por APIs estándar.
+- **Servicios de correo:** Trotamundos lee los correos de viaje de los usuarios para crear reservas.
+- **Redes sociales:** reciben los itinerarios que el usuario decide compartir.
+- **Agencia preferida:** recibe el contexto del viaje para resolver problemas y responde al usuario.
+
+<h2 dir="ltr">Interacciones</h2>
+
+<div dir="ltr">
+Actor / sistema | Sentido | Qué intercambia
+-- | -- | --
+Viajero | Trotamundos ↔ Viajero | Gestiona sus reservas (alta, edición, baja) y recibe actualizaciones
+Persona designada | Trotamundos → Persona | Ve únicamente los itinerarios que le compartieron
+Equipo de datos | Trotamundos → Equipo | Datos analíticos de viajes (tendencias, destinos, cancelaciones)
+Proveedores de viaje | Trotamundos ↔ Proveedores | Detalles de reservas; cambios y cancelaciones, por APIs estándar
+Servicios de correo | Correo → Trotamundos | Correos de viaje de los usuarios para crear reservas
+Redes sociales | Trotamundos → Redes | Itinerarios que el usuario decide compartir
+Agencia preferida | Trotamundos ↔ Agencia | Contexto del viaje y resolución de problemas
+
+</div>
+
+<h2 dir="ltr" style="">Supuestos</h2>
+
+<ul dir="ltr" style="">
+<li>El enunciado no menciona administradores, así que no figuran.</li>
+<li>El intercambio exacto con la agencia no está especificado; se modeló en ambos sentidos.</li>
+<li>Al elegir la Opción A o B se suman actores: el bot (B) atiende al viajero; en la Opción A el viajero da feedback sobre las sugerencias.</li></ul>
