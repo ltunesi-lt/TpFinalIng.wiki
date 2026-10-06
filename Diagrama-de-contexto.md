@@ -14,8 +14,7 @@ Aca hay un diagrama mas simplificado:
 
 
 
-<div dir="ltr">
-**Interacciones**
+<h2 dir="ltr" style="">Interacciones</h2>
 
 - **Viajero** (Trotamundos ↔ Viajero): gestiona sus reservas (alta, edición, baja) y recibe actualizaciones.
 - **Persona designada** (Trotamundos → Persona): ve únicamente los itinerarios que le compartieron.
