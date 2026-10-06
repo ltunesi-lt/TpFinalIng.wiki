@@ -47,7 +47,6 @@ Architectural Drivers (Iteración 1)
 * **Consistencia eventual en la lectura:** Aceptable porque el requisito es $\le 5\text{ min}$.
 * **Mayor complejidad operativa y de observabilidad:** Se mitiga con *tracing* distribuido y plataforma administrada.
 * **Duplicados por reentrega de eventos:** Se mitigan con idempotencia.
-* *Nota:* Si el equipo es chico, se puede arrancar con menos servicios (monolito modular desplegable en partes) y separar después. Este punto va como nota en el ADR.
 
 ---
 
