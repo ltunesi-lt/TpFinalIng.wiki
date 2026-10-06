@@ -16,136 +16,63 @@ Architectural Drivers (Iteración 1)
 | **Modificabilidad** | **I1 / M1 · Nuevo proveedor con API estándar**<br>Integrar nuevos proveedores (aerolíneas, hoteles, rentadoras, trenes, buses) mediante contratos comunes. | **(H, M)** | **BG6 (Evolución y ecosistema):** Crecer sumando proveedores e integraciones de forma fluida y desacoplada. |
 
 ---
-
-## 2. Estilos Candidatos
-
-| Estilo | DISP | ESC | MOD | Complejidad | Comentario |
-| :--- | :--- | :--- | :--- | :--- | :--- |
-| **Monolito en capas** | **Bajo:** un despliegue, falla todo junto | **Bajo:** se escala todo o nada | **Bajo:** cada proveedor toca el núcleo | Baja | **Descartado:** el pico de lectura arrastra a la ingesta. |
-| **Monolito modular** | Medio | **Medio:** escala uniforme | **Medio-Alto:** módulos con interfaces | Baja-Media | Buen punto de partida, pero no aísla fallos ni escala por partes. |
-| **SOA con ESB** | **Medio:** el bus es punto único de falla | Medio | Medio | Alta | **Descartado:** el ESB centralizado contradice DISP. |
-| **Microservicios síncronos (REST/gRPC)** | **Medio:** fallas en cascada | Medio-Alto | Alto | Alta | Un proveedor lento arrastra a los demás. |
-| **Arquitectura orientada a eventos (EDA)** | Alto | **Alto:** absorbe ráfagas con colas | Alto | Media-Alta | Desacopla productores y consumidores. |
-| **Microservicios + EDA + CQRS** | Alto | **Muy alto** | **Muy alto** | Alta | Combina los beneficios y cubre los tres drivers. |
-| **Hexagonal / Ports & Adapters (interna)** | N/A | N/A | **Muy alto** | Baja | Estilo interno de los servicios de integración. |
-| **Arquitectura celular (por región)** | **Muy alto** | Alto | N/A | Alta | Se aborda en la Iteración 6; acá se deja la base. |
+# Requerimientos y Arquitecturas Candidatas — Iteración 1
 
 ---
 
-## 3. Decisión
+## 1. Requerimientos Funcionales que Abarca la Iteración
 
-> **Estilo elegido:** Microservicios por dominio con comunicación orientada a eventos (EDA) y CQRS en la lectura de viajes. Internamente, el servicio de integración usa arquitectura Hexagonal (Ports & Adapters).
+Los tres drivers (**A1**, **S1**, **I1/M1**) no tocan todos los requerimientos del enunciado con la misma fuerza. Esta es la clasificación:
 
-### Justificación por Driver
-
-* **DISP:** Servicios independientes y un *broker* replicado entre zonas de disponibilidad evitan que una falla se propague. El flujo asincrónico permite seguir recibiendo eventos aunque un consumidor esté caído.
-* **ESC:** Colas que absorben ráfagas, y escalado independiente de la ingesta (escritura) y la consulta (lectura). CQRS permite que el lado de lectura, el más cargado en un pico, escale sin tocar la ingesta.
-* **MOD:** Cada proveedor es un adaptador detrás de un puerto común. Un proveedor nuevo se agrega como un nuevo adaptador, sin modificar el núcleo.
-
-### Riesgos y Trade-offs Aceptados
-
-* **Consistencia eventual en la lectura:** Aceptable porque el requisito es $\le 5\text{ min}$.
-* **Mayor complejidad operativa y de observabilidad:** Se mitiga con *tracing* distribuido y plataforma administrada.
-* **Duplicados por reentrega de eventos:** Se mitigan con idempotencia.
-
----
-
-## 4. Tácticas por Atributo de Calidad
-
-### Disponibilidad
-
-| Táctica | Categoría | Aplicación en Trotamundos |
-| :--- | :--- | :--- |
-| **Redundancia activa (multi-AZ)** | Recuperarse de fallas | Servicios y datos replicados en varias zonas. |
-| **Failover automático / health checks** | Detección y recuperación | Balanceador con chequeo de salud y redirección de tráfico entre regiones. |
-| **Circuit breaker** | Prevención de fallas | Aísla proveedores externos caídos. |
-| **Timeouts y reintentos con backoff** | Prevención | En llamadas a APIs de terceros. |
-| **Bulkhead** | Contención | Pools separados por proveedor y por función. |
-| **Degradación elegante** | Recuperación | Mostrar el último dato válido con "última actualización" si falla la fuente. |
-| **Despliegue sin downtime (blue/green, canary)** | Prevención | Elimina las caídas por despliegue. |
-| **Estado fuera de los servicios (stateless)** | Prevención | Permite reemplazar instancias libremente. |
-
-### Escalabilidad
-
-| Táctica | Aplicación en Trotamundos |
-| :--- | :--- |
-| **Escalado horizontal con autoescalado** | Instancias por servicio según métricas (CPU, longitud de cola). |
-| **Cola de mensajes para absorber ráfagas (load leveling)** | Los picos de eventos externos se encolan y se procesan al ritmo disponible. |
-| **CQRS con read model precalculado** | La lectura del viaje no consulta el modelo transaccional. |
-| **Caché distribuida y CDN** | Itinerarios más consultados y contenido estático. |
-| **Particionado por userId** | Reparte la carga de datos entre nodos. |
-| **Load shedding y límites de tasa (rate limiting)** | Protege las funciones críticas durante sobrecarga. |
-| **Escalado independiente por servicio** | Ingesta y lectura crecen por separado. |
-
-### Modificabilidad
-
-| Táctica | Aplicación en Trotamundos |
-| :--- | :--- |
-| **Interfaz común / contrato de proveedor** | Puerto único `ProviderPort`, versionado con OpenAPI/AsyncAPI. |
-| **Anti-corruption layer (adaptadores)** | Traduce el formato de cada proveedor al modelo canónico. |
-| **Bajo acoplamiento por eventos** | Los servicios no se conocen entre sí, solo los eventos. |
-| **Modelo canónico de reserva** | Tipo base más extensiones por transporte. |
-| **Configuración externa de proveedores** | Alta de proveedor por configuración y registro, sin recompilar el núcleo. |
-| **Pruebas de contrato (consumer-driven)** | Detectan incompatibilidades antes de desplegar. |
-
----
-
-## 5. Descomposición en Elementos
-
-| Elemento | Responsabilidad | Tipo | Drivers que atiende |
+| ID | Requerimiento | Driver que lo condiciona | Tratamiento en la Iteración 1 |
 | :--- | :--- | :--- | :--- |
-| **API Gateway / BFF (web y móvil)** | Punto de entrada, enrutamiento, autenticación, rate limiting. | Servicio de borde | ESC, DISP |
-| **Identity Service** | Cuentas, sesiones y tokens. | Servicio | DISP |
-| **Trip Service (write)** | Alta, edición y baja de viajes y reservas manuales. | Servicio (comando) | MOD |
-| **Trip Query Service (read)** | Lectura de itinerarios desde el *read model*. | Servicio (consulta) | ESC |
-| **Email Ingestion Service** | Sondeo, filtrado y parseo de correos. | Servicio asíncrono | ESC |
-| **Provider Integration Service** | Adaptadores por proveedor tras un puerto común. | Servicio hexagonal | MOD, DISP |
-| **Notification Service** | Push y avisos de cambios. | Servicio asíncrono | ESC |
-| **Sharing Service** | Permisos de itinerarios compartidos. | Servicio | (Iteración 4) |
-| **Analytics Pipeline** | Consumo de eventos hacia el almacén analítico. | Pipeline | (Iteración 5) |
-| **Event Broker** | Bus de eventos replicado y particionado. | Infraestructura | DISP, ESC, MOD |
-| **Read Store / Caché** | Read models y caché distribuida. | Datos | ESC |
-| **Write Store** | Modelo transaccional de viajes y reservas. | Datos | DISP |
-
-> **Flujo resumido:** Correo o proveedor $\rightarrow$ Servicio de Ingesta o Integración $\rightarrow$ Evento `BookingChanged` al Event Broker $\rightarrow$ Trip Service actualiza el modelo de escritura $\rightarrow$ Proyección al *read model* $\rightarrow$ Trip Query Service lo sirve $\rightarrow$ Notification Service avisa al usuario.
+| **RF-01** | **Integración con terceros:** detalles, actualizaciones y cancelaciones (aerolíneas, hoteles, rentadoras). | I1/M1, S1 | **Núcleo de la iteración.** Contrato común y un adaptador por proveedor. |
+| **RF-02** | **Procesamiento de correo:** sondeo y escaneo para crear reservas. | S1, A1 | **Núcleo.** Es la mayor fuente de carga de escritura y debe tolerar picos. |
+| **RF-03** | **Consulta del panel de viajes** agrupado por viaje. | S1, A1 | **Núcleo.** Es lo que más se consulta en un pico. |
+| **RF-04** | **Gestión manual de reservas** (alta, edición, baja). | A1 | Se ubica en las capas, sin tácticas especiales. |
+| **RF-05** | **Ciclo de vida del viaje** (archivado automático). | S1 | Se ubica en la capa de aplicación como proceso en segundo plano. |
+| **RF-06** | **Resolución de problemas** con la agencia preferida. | I1/M1 | La agencia es un tipo más de proveedor, con el mismo contrato. |
+| **RF-07** | **Notificación de cambios** al usuario (derivado de RF-01). | S1 | Se ubica en las capas; el detalle va en la Iteración 3. |
+| **RF-08** | **Filtros y whitelists** de correo. | — | Se asigna a la capa de dominio y se refina en la Iteración 4. |
+| **RF-09** | **Compartir itinerarios**. | — | Diferido a la Iteración 4 (Seguridad). |
+| **RF-10** | **Analítica de datos**. | — | Diferido a la Iteración 5. |
 
 ---
 
-## 6. ADRs de la Iteración
+## 2. Arquitecturas Candidatas Según los Atributos
 
-* **ADR-001: Estilo arquitectónico.** Microservicios por dominio con EDA y CQRS.
-  * *Alternativas:* Monolito modular, SOA/ESB, microservicios síncronos.
-  * *Consecuencias:* $+$ aislamiento y escalado selectivo; $-$ complejidad operativa y consistencia eventual.
-* **ADR-002: Comunicación asíncrona por broker.** Eventos para ingesta y propagación de cambios; sincrónico solo para consultas del usuario.
-  * *Alternativas:* REST síncrono entre servicios.
-  * *Consecuencias:* $+$ absorbe ráfagas; $-$ requiere idempotencia y manejo de orden.
-* **ADR-003: CQRS en viajes.** Separar modelo de escritura y *read model*.
-  * *Alternativas:* Un único modelo con réplicas de lectura.
-  * *Consecuencias:* $+$ la lectura escala sola; $-$ retraso de proyección (aceptable dentro de 5 min).
-* **ADR-004: Patrón Ports & Adapters para proveedores.** Un puerto común y un adaptador por proveedor.
-  * *Alternativas:* Cliente *ad hoc* por proveedor en el núcleo.
-  * *Consecuencias:* $+$ alta de proveedor sin tocar el núcleo; $-$ costo inicial de definir el contrato.
-* **ADR-005: Despliegue multi-AZ con failover automático.** (Base para multirregión en la Iteración 6).
-  * *Alternativas:* Una sola zona con backups.
-  * *Consecuencias:* $+$ cumple el objetivo de 5 min/mes; $-$ mayor costo de infraestructura.
+| Estilo | Disponibilidad (A1) | Escalabilidad (S1) | Modificabilidad (I1/M1) | Comentario |
+| :--- | :--- | :--- | :--- | :--- |
+| **Capas (N-tier)** | **Media:** depende de replicar cada capa y de las tácticas | **Media:** escala horizontal por capa, no por función | **Media-Alta:** un proveedor nuevo toca solo la capa de integración | Simple, conocido y fácil de trazar con ADRs. |
+| **Monolito modular** | Media | **Media-Baja:** escala todo junto | **Media-Alta** | Similar a capas, pero organizado por módulos de negocio. |
+| **Microservicios** | **Alta:** aislamiento de fallos | **Alta:** escala por servicio | **Alta** | Mucha complejidad operativa para una startup. |
+| **Orientada a eventos** | **Alta** | **Alta:** absorbe ráfagas | **Alta** | Consistencia eventual y más difícil de depurar. |
+| **Hexagonal (Ports & Adapters)** | Neutra | Neutra | **Muy alta** | Es una regla de dependencias, se combina con otros estilos. |
+| **Serverless** | **Alta** | **Alta** | Media | Dependencia del proveedor *cloud* y latencia en arranques en frío. |
 
 ---
 
-## 7. Estado de los Drivers al Cerrar la Iteración
+## 3. Decisión: Arquitectura en Capas
 
-| Driver | Estado | Pendiente |
+Quedamos con **capas**. Para que cubra los tres drivers, se proponen **cuatro capas** con una regla de dependencias estricta (cada capa solo conoce a la inferior):
+
+| Capa | Responsabilidad | Contenido en Trotamundos |
 | :--- | :--- | :--- |
-| **DISP (Caída de región)** | Parcialmente abordado | Estrategia multirregión completa y datos replicados (Iteraciones 3 y 6). |
-| **ESC (Pico masivo)** | Parcialmente abordado | Dimensionamiento de capacidad, caché y sharding (Iteración 3). |
-| **MOD (Nuevo proveedor)** | Abordado en estructura | Detalle del contrato y adaptadores (Iteración 2). |
+| **Presentación** | Interfaz y punto de entrada | Web, app móvil, API Gateway / BFF |
+| **Aplicación** | Casos de uso y coordinación | Gestión de viajes, ingesta, notificaciones, archivado |
+| **Dominio** | Reglas de negocio | Viaje, reserva, modelo canónico, whitelists |
+| **Infraestructura e Integración** | Acceso a datos y sistemas externos | Persistencia, caché, cola, adaptadores de proveedores y de correo |
 
-## 8. Diagramas 
- ## Diagrama con contenedores
-<img width="2720" height="2480" alt="trotamundos_c4_contenedores" src="https://github.com/user-attachments/assets/6adf7372-db88-4dda-aa8f-41d576fbaac4" />
- ## Flujo CQRS y eventos
-<img width="2720" height="1680" alt="trotamundos_flujo_cqrs_eventos" src="https://github.com/user-attachments/assets/acb775ce-cb91-46fa-8c3f-052ced3762ea" />
-## Ports y Adapters
-<img width="2720" height="1600" alt="trotamundos_ports_adapters_proveedores" src="https://github.com/user-attachments/assets/40b61b9a-4c91-4e64-b431-5718799edcd3" />
-## Diagrama de despliegue
-<img width="2720" height="2000" alt="trotamundos_despliegue_multi_az" src="https://github.com/user-attachments/assets/c7c31acc-edca-4766-a7cb-cbdc78a07a90" />
+> **Clave de Modificabilidad:** El dominio define el puerto `ProviderPort` y los adaptadores de la capa de infraestructura lo implementan. Así, un proveedor nuevo es un adaptador nuevo y no cambia el dominio ni la aplicación (**I1/M1**).
 
+### Tácticas por Driver
+
+| Driver | Tácticas | Cómo se aplican con capas |
+| :--- | :--- | :--- |
+| **A1 · Caída de región** | Redundancia multi-AZ y multirregión, *health checks* con *failover* automático, capas sin estado, replicación de datos, despliegue *blue/green*. | Cada capa se replica; el tráfico se redirige a una región sana vía DNS global. |
+| **S1 · Pico masivo** | Autoescalado horizontal por capa, caché distribuida y CDN, cola para absorber la ingesta, réplicas de lectura, *rate limiting* y *load shedding*. | La lectura (**RF-03**) se protege con caché; la ingesta (**RF-01** y **RF-02**) entra por una cola para no perder actualizaciones. |
+| **I1/M1 · Nuevo proveedor** | Puerto común versionado (OpenAPI), adaptador por proveedor, modelo canónico, pruebas de contrato. | Todo el cambio queda en la capa de integración. |
+## Vista de capas
+<img width="2720" height="3120" alt="trotamundos_arquitectura_en_capas" src="https://github.com/user-attachments/assets/811fe5b7-bb8f-46c0-a2e4-10336c1d7f6b" />
+## Vista de despliegue
+<img width="2720" height="2360" alt="trotamundos_despliegue_capas_multi_az" src="https://github.com/user-attachments/assets/7b4f5db3-8bed-42d7-ab4f-757f33e1136e" />
