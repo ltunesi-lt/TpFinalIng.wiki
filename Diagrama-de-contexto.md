@@ -12,9 +12,7 @@ Aca hay un diagrama mas simplificado:
 - **Redes sociales:** reciben los itinerarios que el usuario decide compartir.
 - **Agencia preferida:** recibe el contexto del viaje para resolver problemas y responde al usuario.
 
-<h2 dir="ltr">Interacciones</h2>
 
-<h2 dir="ltr">Interacciones</h2>
 
 <div dir="ltr">
 **Interacciones**
