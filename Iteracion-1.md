@@ -138,3 +138,14 @@ Architectural Drivers (Iteración 1)
 | **DISP (Caída de región)** | Parcialmente abordado | Estrategia multirregión completa y datos replicados (Iteraciones 3 y 6). |
 | **ESC (Pico masivo)** | Parcialmente abordado | Dimensionamiento de capacidad, caché y sharding (Iteración 3). |
 | **MOD (Nuevo proveedor)** | Abordado en estructura | Detalle del contrato y adaptadores (Iteración 2). |
+
+## 8. Diagramas 
+ ## Diagrama con contenedores
+<img width="2720" height="2480" alt="trotamundos_c4_contenedores" src="https://github.com/user-attachments/assets/6adf7372-db88-4dda-aa8f-41d576fbaac4" />
+ ## Flujo CQRS y eventos
+<img width="2720" height="1680" alt="trotamundos_flujo_cqrs_eventos" src="https://github.com/user-attachments/assets/acb775ce-cb91-46fa-8c3f-052ced3762ea" />
+## Ports y Adapters
+<img width="2720" height="1600" alt="trotamundos_ports_adapters_proveedores" src="https://github.com/user-attachments/assets/40b61b9a-4c91-4e64-b431-5718799edcd3" />
+## Diagrama de despliegue
+<img width="2720" height="2000" alt="trotamundos_despliegue_multi_az" src="https://github.com/user-attachments/assets/c7c31acc-edca-4766-a7cb-cbdc78a07a90" />
+
