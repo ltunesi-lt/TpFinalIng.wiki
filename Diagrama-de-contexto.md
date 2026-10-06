@@ -14,17 +14,15 @@ Este es el diagrama de contexto de Trotamundos, armado a partir del enunciado. L
 <h2 dir="ltr">Interacciones</h2>
 
 <div dir="ltr">
-Actor / sistema | Sentido | Qué intercambia
--- | -- | --
-Viajero | Trotamundos ↔ Viajero | Gestiona sus reservas (alta, edición, baja) y recibe actualizaciones
-Persona designada | Trotamundos → Persona | Ve únicamente los itinerarios que le compartieron
-Equipo de datos | Trotamundos → Equipo | Datos analíticos de viajes (tendencias, destinos, cancelaciones)
-Proveedores de viaje | Trotamundos ↔ Proveedores | Detalles de reservas; cambios y cancelaciones, por APIs estándar
-Servicios de correo | Correo → Trotamundos | Correos de viaje de los usuarios para crear reservas
-Redes sociales | Trotamundos → Redes | Itinerarios que el usuario decide compartir
-Agencia preferida | Trotamundos ↔ Agencia | Contexto del viaje y resolución de problemas
+**Interacciones**
 
-</div>
+- **Viajero** (Trotamundos ↔ Viajero): gestiona sus reservas (alta, edición, baja) y recibe actualizaciones.
+- **Persona designada** (Trotamundos → Persona): ve únicamente los itinerarios que le compartieron.
+- **Equipo de datos** (Trotamundos → Equipo): recibe datos analíticos de viajes (tendencias, destinos, cancelaciones).
+- **Proveedores de viaje** (Trotamundos ↔ Proveedores): intercambian detalles de reservas, cambios y cancelaciones, por APIs estándar.
+- **Servicios de correo** (Correo → Trotamundos): aportan los correos de viaje de los usuarios para crear reservas.
+- **Redes sociales** (Trotamundos → Redes): reciben los itinerarios que el usuario decide compartir.
+- **Agencia preferida** (Trotamundos ↔ Agencia): intercambian el contexto del viaje y la resolución de problemas.
 
 <h2 dir="ltr" style=""></h2>
 </div>
