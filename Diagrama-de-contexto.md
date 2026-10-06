@@ -1,6 +1,7 @@
 Este es el diagrama de contexto de Trotamundos, armado a partir del enunciado. Las flechas con punta en un solo extremo indican el sentido principal del intercambio, y las de dos puntas, intercambio en ambos sentidos.
 <img width="752" height="744" alt="imagen" src="https://github.com/user-attachments/assets/73e73e30-418d-49dc-914c-44937cb4dd68" />
- Aca hay un diagrama mas simplificado: 
+ 
+Aca hay un diagrama mas simplificado: 
 <img width="906" height="640" alt="imagen" src="https://github.com/user-attachments/assets/1b8bed82-7d76-4583-a8e2-48e1d6def3a8" />
 
 - **Viajero:** gestiona sus reservas por web o móvil y recibe las actualizaciones.
