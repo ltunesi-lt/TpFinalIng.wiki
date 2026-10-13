@@ -23,20 +23,18 @@ Architectural Drivers (Iteración 1)
 ## 1. Requerimientos Funcionales que Abarca la Iteración
 
 Los tres drivers (**A1**, **S1**, **I1/M1**) no tocan todos los requerimientos del enunciado con la misma fuerza. Esta es la clasificación:
-
-| ID | Requerimiento | Driver que lo condiciona | Tratamiento en la Iteración 1 |
+| ID | Requerimiento | Driver que lo condiciona | Tratamiento en la Iteración 1 y subsiguientes |
 | :--- | :--- | :--- | :--- |
-| **RF-01** | **Integración con terceros:** detalles, actualizaciones y cancelaciones (aerolíneas, hoteles, rentadoras). | I1/M1, S1 | **Núcleo de la iteración.** Contrato común y un adaptador por proveedor. |
-| **RF-02** | **Procesamiento de correo:** sondeo y escaneo para crear reservas. | S1, A1 | **Núcleo.** Es la mayor fuente de carga de escritura y debe tolerar picos. |
-| **RF-03** | **Consulta del panel de viajes** agrupado por viaje. | S1, A1 | **Núcleo.** Es lo que más se consulta en un pico. |
-| **RF-04** | **Gestión manual de reservas** (alta, edición, baja). | A1 | Se ubica en las capas, sin tácticas especiales. |
-| **RF-05** | **Ciclo de vida del viaje** (archivado automático). | S1 | Se ubica en la capa de aplicación como proceso en segundo plano. |
-| **RF-06** | **Resolución de problemas** con la agencia preferida. | I1/M1 | La agencia es un tipo más de proveedor, con el mismo contrato. |
-| **RF-07** | **Notificación de cambios** al usuario (derivado de RF-01). | S1 | Se ubica en las capas; el detalle va en la Iteración 3. |
-| **RF-08** | **Filtros y whitelists** de correo. | — | Se asigna a la capa de dominio y se refina en la Iteración 4. |
-| **RF-09** | **Compartir itinerarios**. | — | Diferido a la Iteración 4 (Seguridad). |
-| **RF-10** | **Analítica de datos**. | — | Diferido a la Iteración 5. |
-
+| **RF-01** | Integración con terceros: detalles, actualizaciones y cancelaciones (aerolíneas, hoteles, rentadoras). | I1/M1, S1 | Núcleo de la iteración 1. Contrato común y un adaptador por proveedor. |
+| **RF-02** | Procesamiento de correo: sondeo y escaneo para crear reservas. | S1, A1 | Núcleo de la iteración 1; se implementa asíncronamente en la **Iteración 2** (Task Table). |
+| **RF-03** | Consulta del panel de viajes agrupado por viaje. | S1, A1 | Núcleo de la iteración 1; se optimiza y agiliza en la **Iteración 3** (columna JSON resumen). |
+| **RF-04** | Gestión manual de reservas (alta, edición, baja). | A1 | Se ubica en las capas base, sin tácticas especiales. |
+| **RF-05** | Ciclo de vida del viaje (archivado automático). | S1 | Se ubica en la capa de aplicación como proceso en segundo plano. |
+| **RF-06** | Resolución de problemas con la agencia preferida. | I1/M1 | La agencia se modela como un proveedor más con el mismo contrato (refinado en **Iteración 3** con `U2`). |
+| **RF-07** | Notificación de cambios al usuario (derivado de RF-01). | S1 | Se ubica en las capas; se complementa con el pipeline de ingesta (**Iteración 2**). |
+| **RF-08** | Filtros y whitelists de correo. | — | Se asigna a la capa de dominio y se refina en la **Iteración 2** (junto al procesamiento de correo). |
+| **RF-09** | Compartir itinerarios. | — | Refinado en la **Iteración 3** (Seguridad de accesos y enlaces compartidos `SEC2`). |
+| **RF-10** | Analítica de datos. | — | Refinado en la **Iteración 4** (Aislamiento con réplica de lectura `P4`). |
 ---
 
 ## 2. Arquitecturas Candidatas Según los Atributos
