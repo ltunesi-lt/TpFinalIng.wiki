@@ -90,6 +90,9 @@ Se adopta *B2*:
 * *Para U1 (Geolocalización en Cliente):* La lógica de proximidad se ejecuta *100% en el dispositivo móvil*. La aplicación toma las coordenadas GPS del teléfono, cruza los datos con la lista de reservas descargadas localmente y posiciona automáticamente la reserva activa más próxima al inicio de la interfaz en menos de 2 interacciones, sin saturar al backend con peticiones de ubicación.
 * *Para U2 (Adaptador de Agencia Preferida):* La capa de Aplicación implementa un puerto de salida (AgencyServicePort) que empaqueta los datos canónicos del viaje y los transmite mediante un cliente HTTP estándar al proveedor o agencia preferida, retornando el número de ticket generado para el usuario.
 
+### Diagrama de modulos
+<img width="946" height="1600" alt="image" src="https://github.com/user-attachments/assets/2fc59501-d08e-44ae-be58-3f91a94a24f5" />
+
 ### Diagrama de componentes y conectores
 <img width="1568" height="572" alt="02b-componentes-ingesta" src="https://github.com/user-attachments/assets/6eea14a7-f627-4da7-a616-978d5221d6fc" />
 
