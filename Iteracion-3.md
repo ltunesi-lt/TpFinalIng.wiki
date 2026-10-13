@@ -23,11 +23,11 @@ La *Iteración 3* se enfoca en resolver los requerimientos de *rendimiento de le
 
 | Driver | Escenario | Prioridad (Negocio, Arquitectura) | Medida de Respuesta |
 | :--- | :--- | :--- | :--- |
-| *P2* | Carga del panel en web[cite: 3] | (H, H) | $\le 800\text{ ms}$ en operación normal. |
-| *P3* | Primer render móvil (First Contentful Paint)[cite: 3] | (H, H) | $< 1.4\text{ s}$ usando datos locales mientras actualiza en segundo plano. |
-| *SEC2* | Acceso a un itinerario compartido[cite: 3] | (H, H) | $100\%$ de accesos no autorizados bloqueados; revocación $\le 1\text{ min}$. |
-| *U1* | Reserva correcta al llegar a destino (GPS)[cite: 3] | (M, M) | Destaca la reserva más cercana en $\le 2$ interacciones y $\le 5\text{ s}$. |
-| *U2* | Ayuda con la agencia preferida ante un problema[cite: 3] | (M, M) | Contacto establecido $\le 2\text{ min}$ y $\le 3$ interacciones con contexto completo. |
+| *P2* | Carga del panel en web[cite: 3] | (H, M) | $\le 800\text{ ms}$ en operación normal. |
+| *P3* | Primer render móvil (First Contentful Paint) | (H, M) | $< 1.4\text{ s}$ usando datos locales mientras actualiza en segundo plano. |
+| *SEC2* | Acceso a un itinerario compartido| (H, M) | $100\%$ de accesos no autorizados bloqueados; revocación $\le 1\text{ min}$. |
+| *U1* | Reserva correcta al llegar a destino (GPS) | (M, M) | Destaca la reserva más cercana en $\le 2$ interacciones y $\le 5\text{ s}$. |
+| *U2* | Ayuda con la agencia preferida ante un problema | (M, M) | Contacto establecido $\le 2\text{ min}$ y $\le 3$ interacciones con contexto completo. |
 
 ---
 
