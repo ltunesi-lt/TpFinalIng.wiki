@@ -14,7 +14,7 @@ La *Iteración 3* se enfoca en resolver los requerimientos de *rendimiento de le
 
 ### 1.2 Objetivos de la iteración
 
-1. Asegurar que la carga del panel web cumpla con $P2 \le 800\text{ ms}$ y el primer render móvil con $P3 < 1.4\text{ s} utilizando optimizaciones a nivel de base de datos relacional.
+1. Asegurar que la carga del panel web cumpla con $P2 \le 800\text{ ms}$ y el primer render móvil con $P3 < 1.4\text{ s}$ utilizando optimizaciones a nivel de base de datos relacional.
 2. Garantizar que el $100\%$ de los accesos a itinerarios compartidos no autorizados sean bloqueados, logrando una revocación efectiva en $SEC2 \le 1\text{ min}$.
 3. Facilitar la usabilidad del viajero al llegar a destino destacando la reserva más cercana mediante GPS en cliente ($U1$).
 4. Proveer un canal estandarizado para enviar el contexto completo del viaje a la agencia preferida ante disrupciones ($U2$).
@@ -82,8 +82,8 @@ Se adopta *B2*:
 
 ### 4.1 Problema de diseño
 
-* *$U1$:* El viajero necesita identificar rápidamente la reserva más cercana a su ubicación actual al llegar a un aeropuerto u hotel.
-* *$U2$:* Ante inconvenientes graves, se requiere transferir el contexto completo del viaje a la agencia preferida de forma rápida y confiable.
+* *U1:* El viajero necesita identificar rápidamente la reserva más cercana a su ubicación actual al llegar a un aeropuerto u hotel.
+* *U2:* Ante inconvenientes graves, se requiere transferir el contexto completo del viaje a la agencia preferida de forma rápida y confiable.
 
 ### 4.2 Decisión e Implementación
 
