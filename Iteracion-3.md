@@ -14,20 +14,20 @@ La *Iteración 3* se enfoca en resolver los requerimientos de *rendimiento de le
 
 ### 1.2 Objetivos de la iteración
 
-1. Asegurar que la carga del panel web cumpla con $P2 \le 800\text{ ms}$ y el primer render móvil con $P3 < 1.4\text{ s}$[cite: 3] utilizando optimizaciones a nivel de base de datos relacional.
-2. Garantizar que el $100\%$ de los accesos a itinerarios compartidos no autorizados sean bloqueados, logrando una revocación efectiva en $SEC2 \le 1\text{ min}$[cite: 3].
-3. Facilitar la usabilidad del viajero al llegar a destino destacando la reserva más cercana mediante GPS en cliente ($U1$)[cite: 3].
-4. Proveer un canal estandarizado para enviar el contexto completo del viaje a la agencia preferida ante disrupciones ($U2$)[cite: 3].
+1. Asegurar que la carga del panel web cumpla con $P2 \le 800\text{ ms}$ y el primer render móvil con $P3 < 1.4\text{ s} utilizando optimizaciones a nivel de base de datos relacional.
+2. Garantizar que el $100\%$ de los accesos a itinerarios compartidos no autorizados sean bloqueados, logrando una revocación efectiva en $SEC2 \le 1\text{ min}$.
+3. Facilitar la usabilidad del viajero al llegar a destino destacando la reserva más cercana mediante GPS en cliente ($U1$).
+4. Proveer un canal estandarizado para enviar el contexto completo del viaje a la agencia preferida ante disrupciones ($U2$).
 
 ### 1.3 Drivers de la iteración
 
 | Driver | Escenario | Prioridad (Negocio, Arquitectura) | Medida de Respuesta |
 | :--- | :--- | :--- | :--- |
-| *P2* | Carga del panel en web[cite: 3] | (H, H) | $\le 800\text{ ms}$ en operación normal[cite: 3]. |
-| *P3* | Primer render móvil (First Contentful Paint)[cite: 3] | (H, H) | $< 1.4\text{ s}$ usando datos locales mientras actualiza en segundo plano[cite: 3]. |
-| *SEC2* | Acceso a un itinerario compartido[cite: 3] | (H, H) | $100\%$ de accesos no autorizados bloqueados; revocación $\le 1\text{ min}$[cite: 3]. |
-| *U1* | Reserva correcta al llegar a destino (GPS)[cite: 3] | (M, M) | Destaca la reserva más cercana en $\le 2$ interacciones y $\le 5\text{ s}$[cite: 3]. |
-| *U2* | Ayuda con la agencia preferida ante un problema[cite: 3] | (M, M) | Contacto establecido $\le 2\text{ min}$ y $\le 3$ interacciones con contexto completo[cite: 3]. |
+| *P2* | Carga del panel en web[cite: 3] | (H, H) | $\le 800\text{ ms}$ en operación normal. |
+| *P3* | Primer render móvil (First Contentful Paint)[cite: 3] | (H, H) | $< 1.4\text{ s}$ usando datos locales mientras actualiza en segundo plano. |
+| *SEC2* | Acceso a un itinerario compartido[cite: 3] | (H, H) | $100\%$ de accesos no autorizados bloqueados; revocación $\le 1\text{ min}$. |
+| *U1* | Reserva correcta al llegar a destino (GPS)[cite: 3] | (M, M) | Destaca la reserva más cercana en $\le 2$ interacciones y $\le 5\text{ s}$. |
+| *U2* | Ayuda con la agencia preferida ante un problema[cite: 3] | (M, M) | Contacto establecido $\le 2\text{ min}$ y $\le 3$ interacciones con contexto completo. |
 
 ---
 
@@ -35,7 +35,7 @@ La *Iteración 3* se enfoca en resolver los requerimientos de *rendimiento de le
 
 ### 2.1 Problema de diseño
 
-Armar el objeto completo del viaje agrupando múltiples tablas relacionales (vuelos, hoteles, autos, trenes) mediante joins dinámicos en cada petición genera latencia y pone en riesgo el cumplimiento de $P2 \le 800\text{ ms}$ y $P3 < 1.4\text{ s}$[cite: 3]. Incorporar un motor de caché distribuido externo (como Redis) incrementa innecesariamente la complejidad operativa del prototipo.
+Armar el objeto completo del viaje agrupando múltiples tablas relacionales (vuelos, hoteles, autos, trenes) mediante joins dinámicos en cada petición genera latencia y pone en riesgo el cumplimiento de $P2 \le 800\text{ ms}$ y $P3 < 1.4\text{ s}$. Incorporar un motor de caché distribuido externo (como Redis) incrementa innecesariamente la complejidad operativa del prototipo.
 
 ### 2.2 Alternativas consideradas
 
@@ -59,11 +59,11 @@ Se selecciona la opción *A3* para mantener la simplicidad del prototipo:
 
 ### 3.1 Problema de diseño
 
-El sistema debe permitir compartir itinerarios mediante enlaces seguros, asegurando que cualquier acceso no autorizado sea denegado y que la revocación del permiso tenga efecto inmediato ($\le 1\text{ min}$) sin recurrir a mecanismos complejos de listas negras en memoria externa[cite: 3].
+El sistema debe permitir compartir itinerarios mediante enlaces seguros, asegurando que cualquier acceso no autorizado sea denegado y que la revocación del permiso tenga efecto inmediato ($\le 1\text{ min}$) sin recurrir a mecanismos complejos de listas negras en memoria externa.
 
 ### 3.2 Alternativas consideradas
 
-| Alternativa | Descripción | Nivel de Seguridad | Cumplimiento Revocación ($\le 1\text{ min}$)[cite: 3] | Complejidad de Implementación |
+| Alternativa | Descripción | Nivel de Seguridad | Cumplimiento Revocación ($\le 1\text{ min}$) | Complejidad de Implementación |
 | :--- | :--- | :--- | :--- | :--- |
 | *B1. Tokens JWT firmados sin estado* | El token codifica los permisos y expira por tiempo. | Media | No (el token sigue siendo válido hasta su expiración natural). | Baja |
 | *B2. Tabla relacional de enlaces compartidos con flag de estado (shared_links)* | Tabla auxiliar en PostgreSQL que almacena identificadores únicos (token), el viaje asociado, fecha de expiración y un indicador booleano de estado (is_active). | Muy Alta | *Sí (Instantánea mediante un UPDATE)* | *Baja* |
@@ -82,8 +82,8 @@ Se adopta *B2*:
 
 ### 4.1 Problema de diseño
 
-* *$U1$:* El viajero necesita identificar rápidamente la reserva más cercana a su ubicación actual al llegar a un aeropuerto u hotel[cite: 3].
-* *$U2$:* Ante inconvenientes graves, se requiere transferir el contexto completo del viaje a la agencia preferida de forma rápida y confiable[cite: 3].
+* *$U1$:* El viajero necesita identificar rápidamente la reserva más cercana a su ubicación actual al llegar a un aeropuerto u hotel.
+* *$U2$:* Ante inconvenientes graves, se requiere transferir el contexto completo del viaje a la agencia preferida de forma rápida y confiable.
 
 ### 4.2 Decisión e Implementación
 
