@@ -64,42 +64,13 @@ Medida de Respuesta: $\le 5$ días-persona; $0$ líneas de código cambiadas fue
 
 ### 3.1 Vista de Componentes — Arquitectura Analítica y CI/CD (Iteración 4)
 
-```text
-+-------------------------------------------------------------------------+
-|                        PIPELINE DE CI/CD (GitHub Actions)               |
-|                                                                         |
-|   [ Repositorio Git ] ---> [ Validación de Contratos OpenAPI (T1) ]     |
-|                                    |                                    |
-|                                    v                                    |
-|                          [ Despliegue Contenedores ]                    |
-+------------------------------------+------------------------------------+
-                                     |
-                                     v
-+-------------------------------------------------------------------------+
-|                        CAPA TRANSACCIONAL & ANALÍTICA                   |
-|                                                                         |
-|   [ Aplicación Backend ] --------(Escrituras / Lecturas)------------+   |
-|            |                                                        |   |
-|            v                                                        v   |
-|   [ PostgreSQL Primary ] ---(Réplica Asíncrona)---> [ PostgreSQL Replica ]
-|   (Ruta Operativa Normal)                            (Equipos de Datos / P4)
-+-------------------------------------------------------------------------+
+<img width="1266" height="758" alt="pipeline" src="https://github.com/user-attachments/assets/f576855a-5bdb-4569-bdc1-a41aef24a673" />
 
-```
 
 ### 3.2 Diagrama de Secuencia — Consulta Analítica Aislada (P4)
 
-```text
-Equipo de Datos          Réplica PostgreSQL          Base Principal (Primary)
-       |                          |                             |
-       |-- 1. Consulta Pesada --->|                             |
-       |   (Tendencias/Históricos)|                             |
-       |                          |-- 2. Ejecuta query local ---|
-       |                          |    sin bloquear escritura   |
-       |<-- 3. Retorna dataset ---|                             |
-       |    (≤ 15 min, sin impactar la operación principal)     |
+<img width="1246" height="758" alt="diagramaSecuencia4" src="https://github.com/user-attachments/assets/06d32aa8-9be1-45be-b10f-327c392de97b" />
 
-```
 
 ---
 
