@@ -19,23 +19,23 @@ La Iteración 4 se enfoca en resolver los requerimientos analíticos sin impacta
 ### 1.3 Drivers de la iteración
 
 * **P4 — Analítica pesada sin interferencia**
-* **Prioridad (Negocio, Arquitectura):** (M, H)
-* **Medida de Respuesta:** Degradación del $p95$ operativo $\le 5\%$; consulta típica $\le 15$ min.
+Prioridad (Negocio, Arquitectura): (M, H)
+Medida de Respuesta:Degradación del $p95$ operativo $\le 5\%$; consulta típica $\le 15$ min.
 
 
 * **D1 — Despliegue sin tiempo de inactividad**
-* **Prioridad (Negocio, Arquitectura):** (H, M)
-* **Medida de Respuesta:** Despliegue seguro con *rollback* $\le 5$ min y mínima fricción operativa.
+Prioridad (Negocio, Arquitectura):(H, M)
+Medida de Respuesta: Despliegue seguro con *rollback* $\le 5$ min y mínima fricción operativa.
 
 
 * **T1 — Cambio de contrato verificado en CI**
-* **Prioridad (Negocio, Arquitectura):** (M, M)
-* **Medida de Respuesta:** Detección de errores en adaptadores $\le 10$ min en el *pipeline*.
+Prioridad (Negocio, Arquitectura): (M, M)
+Medida de Respuesta: Detección de errores en adaptadores $\le 10$ min en el *pipeline*.
 
 
 * **M2 — Lanzamiento en mercado nuevo (i18n)**
-* **Prioridad (Negocio, Arquitectura):** (M, M)
-* **Medida de Respuesta:** $\le 5$ días-persona; $0$ líneas de código cambiadas fuera de los recursos de idioma.
+Prioridad (Negocio, Arquitectura): (M, M)
+Medida de Respuesta: $\le 5$ días-persona; $0$ líneas de código cambiadas fuera de los recursos de idioma.
 
 
 
