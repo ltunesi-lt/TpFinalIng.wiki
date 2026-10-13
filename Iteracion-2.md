@@ -85,11 +85,15 @@ El escaneo de buzones de correo implica el manejo de credenciales o tokens de ac
 Se selecciona C2 para asegurar que los datos sensibles almacenados permanezcan cifrados en reposo, cumpliendo con los estándares de privacidad requeridos sin añadir complejidad de infraestructura externa innecesaria para el alcance del sistema.
 ### Proteccion de credenciales:
 <img width="1600" height="1152" alt="proteccion" src="https://github.com/user-attachments/assets/06f53211-095a-4251-929c-cd3657157300" />
+
 ### Circuit breaker:
 <img width="1600" height="1105" alt="circuitBreaker" src="https://github.com/user-attachments/assets/29bef750-4809-4346-9b9b-eeacecd98c59" />
+
 ### Estados posibles de una tarea:
 <img width="1600" height="776" alt="estadosPosibles" src="https://github.com/user-attachments/assets/304ce018-5fc1-4371-bb32-fb55e0cbd5eb" />
+
 ### Pipeline de tareas:
 <img width="1600" height="1105" alt="pipeline tabla de tareas" src="https://github.com/user-attachments/assets/be07180d-e31c-46d4-85a9-8a0de9ba053c" />
+
 ### Capas refinadas:
 <img width="1600" height="1152" alt="capasRefinadas" src="https://github.com/user-attachments/assets/2e0137fd-2306-485a-960c-9ee97def418a" />
