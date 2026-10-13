@@ -98,3 +98,24 @@ Se adopta *B2*:
 
 ### Diagrama de despligue
 <img width="1568" height="754" alt="03-despliegue" src="https://github.com/user-attachments/assets/b38350bc-13df-4838-9f56-a65206986352" />
+
+### Modelo de datos (Decisiones A y B)
+
+<img width="1600" height="699" alt="image" src="https://github.com/user-attachments/assets/4bc94745-0088-4029-8478-a987c2c51403" />
+
+### Actualización atómica del resumen y lectura (Decisión A)
+
+<img width="1600" height="882" alt="image" src="https://github.com/user-attachments/assets/9f398f7d-a8d4-4b4b-9ca6-5e7d38d4e35e" />
+
+### Compartir, acceder y revocar un enlace (Decisión B, SEC2)
+
+<img width="1600" height="1247" alt="image" src="https://github.com/user-attachments/assets/8821f5a9-05cc-4de0-8371-6107f972595f" />
+
+### Reserva más cercana por GPS en cliente (U1)
+
+<img width="1600" height="759" alt="image" src="https://github.com/user-attachments/assets/e9989a2f-c1ea-4c7d-96b6-6c26b26def41" />
+
+### Ayuda con la agencia preferida ante disrupciones (U2)
+
+<img width="1600" height="824" alt="image" src="https://github.com/user-attachments/assets/c5e41328-c42b-4884-b335-b065c74242ad" />
+
