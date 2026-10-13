@@ -71,8 +71,10 @@ Quedamos con **capas**. Para que cubra los tres drivers, se proponen **cuatro ca
 | **S1 · Pico masivo** | Autoescalado horizontal por capa, caché distribuida y CDN, cola para absorber la ingesta, réplicas de lectura, *rate limiting* y *load shedding*. | La lectura (**RF-03**) se protege con caché; la ingesta (**RF-01** y **RF-02**) entra por una cola para no perder actualizaciones. |
 | **I1/M1 · Nuevo proveedor** | Puerto común versionado (OpenAPI), adaptador por proveedor, modelo canónico, pruebas de contrato. | Todo el cambio queda en la capa de integración. |
 ## Vista de capas
-<img width="2720" height="2416" alt="trotamundos_iter1_vista_capas" src="https://github.com/user-attachments/assets/4510de66-0e35-4389-8117-63cd88dd9f8b" />
+<img width="1700" height="1510" alt="iteracion1_vista_capas_nueva" src="https://github.com/user-attachments/assets/d511d8ed-1c83-428b-8caa-61540a6d7306" />
+
 
 ## Vista de despliegue
 
-<img width="2720" height="2416" alt="trotamundos_iter1_despliegue_multi_az" src="https://github.com/user-attachments/assets/bb9984a7-80f7-4bfc-acbe-71d9b01be0ff" />
+<img width="1700" height="1510" alt="iteracion1_despliegue_multi_az_nueva" src="https://github.com/user-attachments/assets/c391154f-5c91-4ee8-b0bb-0e8215f90548" />
+
