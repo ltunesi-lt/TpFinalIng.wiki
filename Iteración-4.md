@@ -19,9 +19,7 @@ La Iteración 4 se enfoca en resolver los requerimientos analíticos sin impacta
 ### 1.3 Drivers de la iteración
 
 * **P4 — Analítica pesada sin interferencia**
-
 Prioridad (Negocio, Arquitectura): (M, H)
-
 Medida de Respuesta:Degradación del $p95$ operativo $\le 5\%$; consulta típica $\le 15$ min.
 
 
