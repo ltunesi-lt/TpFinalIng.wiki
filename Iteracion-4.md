@@ -166,16 +166,14 @@ RETURNING *;
 
 ```mermaid
 flowchart LR
-    %% ---------- Clientes ----------
-    subgraph CLI["Clientes"]
+    subgraph CLI ["Clientes"]
         WEB["Web (SPA)<br/>recursos i18n desde CDN"]
         MOB["App móvil<br/>catálogos locales en segundo plano"]
     end
 
     GLB["Balanceador global<br/>chequeos de salud, TTL DNS ≤ 30 s, vallado"]:::newc
 
-    %% ---------- Región A (escritora) ----------
-    subgraph RA["Región A (escritora activa)"]
+    subgraph RA ["Región A (escritora activa)"]
         direction TB
         APIA["API sin estado<br/>capa de aplicación<br/>control optimista (change_seq)"]:::oldc
         PROBEA["Sondas /health/liveness<br/>/health/readiness"]:::newc
@@ -188,8 +186,7 @@ flowchart LR
         ANA[("Réplica analítica<br/>puerto 5433<br/>esquema analytics_views<br/>max_standby_streaming_delay alto")]:::newc
     end
 
-    %% ---------- Región B (lectura y standby) ----------
-    subgraph RB["Región B (réplica, failover)"]
+    subgraph RB ["Región B (réplica, failover)"]
         direction TB
         APIB["API sin estado<br/>lecturas desde réplica regional<br/>escrituras hacia Región A"]:::oldc
         WB["Trabajadores en espera<br/>consultan pg_is_in_recovery()"]:::newc
@@ -198,26 +195,24 @@ flowchart LR
 
     FO["Controlador de conmutación<br/>promueve réplica y aplica fencing"]:::newc
 
-    %% ---------- Operación y transversales ----------
-    subgraph OPS["Entrega, operación y transversal"]
+    subgraph OPS ["Entrega, operación y transversal"]
         direction TB
         GHA["GitHub Actions<br/>lint OpenAPI, oasdiff, Prism,<br/>Schemathesis, cron de deriva"]:::newc
         ORQ["Orquestador Azul/Verde<br/>tráfico 5 → 50 → 100 %<br/>rollback automático"]:::newc
         SHUT["Gestor de apagado suave<br/>SIGTERM, gracia 30 s, libera tareas"]:::newc
-        SM["Gestor de secretos<br/>pepper HMAC, claves de cifrado"]:::oldc
+        SM["Gestor de secretos<br/>pepper HMAC, claves de cifrado"]:::newc
         OTEL["Colector OpenTelemetry<br/>métricas, trazas, logs"]:::newc
         SYN["Sondas sintéticas<br/>multirregión"]:::newc
         ALR["Alertas por consumo<br/>del presupuesto de error"]:::newc
     end
 
-    subgraph EXT["Proveedores externos"]
+    subgraph EXT ["Proveedores externos"]
         PROV["Proveedores de reservas y correo<br/>(vía ProviderPort)"]:::oldc
         PUSH["Push y correo<br/>de notificación"]:::oldc
     end
 
     ANALYST["Equipo de datos<br/>rol data_analytics_user<br/>statement_timeout 30 min"]:::newc
 
-    %% ---------- Conectores de tráfico ----------
     WEB -->|"HTTPS"| GLB
     MOB -->|"HTTPS, sync delta"| GLB
     GLB -->|"tráfico activo"| APIA
@@ -228,7 +223,6 @@ flowchart LR
     APIB -->|"lectura"| REPB
     APIB -->|"escritura remota"| PRIM
 
-    %% ---------- Conectores de tareas (asíncronos) ----------
     WA -->|"reclama con SKIP LOCKED"| TQA
     REAPA -->|"devuelve tareas vencidas"| TQA
     TQA -->|"tabla tasks"| PRIM
@@ -239,7 +233,6 @@ flowchart LR
     CBA -->|"ProviderPort"| PROV
     WA -->|"NOTIFY"| PUSH
 
-    %% ---------- Replicación y datos ----------
     PRIM ==>|"WAL síncrono intra-región"| PRIM
     PRIM ==>|"WAL asíncrono, RPO ≤ 5 s"| REPB
     PRIM ==>|"WAL asíncrono con atraso tolerado"| ANA
@@ -251,7 +244,6 @@ flowchart LR
     APIA -->|"pseudonimización HMAC"| SM
     WA -->|"claves versionadas"| SM
 
-    %% ---------- Idiomas y observabilidad ----------
     APIA --> I18NA
     I18NA -->|"GET /i18n/{locale}.json (hash)"| WEB
     APIA -.->|"trace_id"| OTEL
@@ -259,13 +251,11 @@ flowchart LR
     OTEL --> ALR
     SYN -->|"disponibilidad real"| GLB
 
-    %% ---------- Despliegue ----------
     GHA -->|"verifica contratos"| PROV
     ORQ -->|"cambia tráfico tras sondas"| APIA
     ORQ -->|"sondas readiness"| PROBEA
     SHUT -.->|"drena"| WA
 
-    %% ---------- Estilos ----------
     classDef newc fill:#c8e6c9,stroke:#2e7d32,stroke-width:2px,color:#1b5e20
     classDef oldc fill:#eeeeee,stroke:#616161,stroke-width:1px,color:#212121
     style CLI fill:#ffffff,stroke:#9e9e9e
