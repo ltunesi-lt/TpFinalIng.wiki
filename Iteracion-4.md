@@ -164,7 +164,6 @@ RETURNING *;
 
 ### Vista de componentes y conectores (tiempo de ejecución, multirregión)
 
-```mermaid
 flowchart LR
     %% ---------- Clientes ----------
     subgraph CLI["Clientes"]
@@ -185,7 +184,7 @@ flowchart LR
         TQA["TaskQueuePort<br/>adaptador PostgreSQL"]:::newc
         I18NA["Módulo i18n<br/>ICU MessageFormat, Intl, UTC + zona IANA"]:::newc
         PRIM[("PostgreSQL primario<br/>Multi-AZ síncrono<br/>tabla tasks particionada<br/>pool propio de trabajadores")]:::oldc
-        ANA[("Réplica analítica<br/>puerto 5433<br/>esquema analytics_views<br/>max_standby_streaming_delay alto")]:::newc
+        ANA[("Réplica analítica<br/>puerto 5433<br/>esquema analytics_views<br/>max_standby_streaming_delay alto")]:::oldc
     end
 
     %% ---------- Región B (lectura y standby) ----------
