@@ -174,7 +174,365 @@ Se aplica en `EmailFilterModule`, antes de leer cuerpos de mensajes.
 | Infraestructura | `OtpSender` | Enviar códigos OTP al destinatario | B |
 
 ## Paso 6 · Interfaces entre elementos
+## Vista 1 · Módulos: capas refinadas con sus dependencias
 
+```mermaid
+---
+title: Vista de módulos (capas y usos) · Trotamundos · Iteración 3
+---
+flowchart TB
+    subgraph PRES["Capa de Presentación · refinada"]
+        PW["Panel web<br/>A, B"]
+        SHV["Vista de itinerario compartido<br/>verifica identidad · B"]
+        subgraph MOBA["App móvil"]
+            UIM["UI móvil<br/>A, B"]
+            SYC["Cliente de sincronización<br/>C"]
+            GPS["Módulo GPS<br/>Haversine en cliente · U1"]
+            LDB["Base local cifrada<br/>Room + SQLCipher · P3"]
+        end
+        GW["API Gateway / BFF"]
+    end
+
+    subgraph APP["Capa de Aplicación · refinada"]
+        TQ["TripQueryUseCase<br/>P2, P3"]
+        TC["TripCommandUseCase<br/>RF-04"]
+        SH["ShareItineraryUseCase<br/>SEC2"]
+        SY["SyncUseCase<br/>C"]
+        AS["AgencySupportUseCase<br/>U2"]
+        WK["Workers de ingesta<br/>upsert idempotente y asignación a viaje"]
+    end
+
+    subgraph DOM["Capa de Dominio · refinada"]
+        TRIP["Trip"]
+        RES["Reservation"]
+        SL["SharedLink"]
+        TA["TripAssigner"]
+        MP["ReservationMergePolicy"]
+        EFP["EmailFilterPolicy<br/>RF-08"]
+        PP{{"ProviderPort<br/>heredado"}}
+        ASP{{"AgencyServicePort"}}
+        TRP{{"TripRepositoryPort<br/>propuesto"}}
+        TKP{{"TareaPort<br/>propuesto en Iter. 2"}}
+        OTPP{{"OtpPort<br/>propuesto"}}
+    end
+
+    subgraph INF["Capa de Infraestructura e Integración · refinada"]
+        REPO["Repositorio PostgreSQL<br/>primario y réplica regional"]
+        PGB["PgBouncer"]
+        CAC["Caché local LRU<br/>TTL 15 s"]
+        TT["Tabla de tareas"]
+        ADP["Adaptadores de proveedores"]
+        AGA["AgencyAdapter"]
+        CB["Circuit breaker"]
+        OTS["OtpSender"]
+        SON["Sondeo periódico de buzones"]
+        EFM["EmailFilterModule<br/>filtrado previo al parsing · F"]
+    end
+
+    PW --> GW
+    SHV --> GW
+    UIM --> LDB
+    SYC --> LDB
+    GPS --> LDB
+    UIM --> GW
+    SYC --> GW
+
+    GW --> TQ
+    GW --> TC
+    GW --> SH
+    GW --> SY
+    GW --> AS
+
+    TQ --> TRIP
+    TQ --> TRP
+    TC --> RES
+    TC --> MP
+    TC --> TRP
+    SY --> TRIP
+    SY --> TRP
+    SH --> SL
+    SH --> OTPP
+    SH --> TRP
+    AS --> ASP
+    AS --> TKP
+    WK --> TA
+    WK --> MP
+    WK --> TKP
+    WK --> TRP
+    WK --> PP
+
+    REPO -. "implementa" .-> TRP
+    TT -. "implementa" .-> TKP
+    ADP -. "implementa" .-> PP
+    AGA -. "implementa" .-> ASP
+    OTS -. "implementa" .-> OTPP
+
+    REPO --> PGB
+    REPO --> CAC
+    CB -->|"envuelve"| AGA
+    CB -->|"envuelve"| ADP
+    SON --> EFM
+    EFM -->|"aplica"| EFP
+    EFM -->|"registra tarea"| TT
+
+    classDef puerto fill:#fff3cd,stroke:#b8860b,color:#000;
+    classDef nuevo fill:#e3f2fd,stroke:#1565c0,color:#000;
+    class PP,ASP,TRP,TKP,OTPP puerto;
+    class SHV,SYC,GPS,LDB,TQ,TC,SH,SY,AS,SL,TA,MP,EFP,REPO,PGB,CAC,AGA,OTS,EFM nuevo;
+```
+
+**Leyenda**
+
+| Símbolo | Significado |
+|---|---|
+| Flecha continua `A → B` | A usa a B. La dependencia va hacia la capa inferior o hacia un puerto del dominio |
+| Flecha punteada `A ⇢ B` con "implementa" | A implementa el contrato que B define (inversión de dependencias, ADR-01 y ADR-02) |
+| Hexágono | Puerto definido por el dominio. Fondo amarillo |
+| Fondo azul | Módulo nuevo o refinado en esta iteración |
+| Sin color | Módulo heredado de las Iteraciones 1 y 2 |
+| Etiquetas A, B, C, F, P2, P3, SEC2, U1, U2, RF-04, RF-08 | Decisión o driver que sostiene el módulo |
+
+**Qué cambia respecto de la Iteración 2**
+
+- **Presentación:** la app móvil gana base local cifrada, cliente de sincronización y módulo GPS. Aparece la vista de itinerario compartido.
+- **Aplicación:** se suman los casos de uso del panel, edición, compartir, sincronización y soporte con agencia. Los workers de ingesta ahora asignan reservas a viajes.
+- **Dominio:** se agregan las reglas de agrupación y precedencia (`TripAssigner`, `ReservationMergePolicy`), `SharedLink`, `EmailFilterPolicy` y el puerto propio de la agencia (`AgencyServicePort`, que refina el ADR-05).
+- **Infraestructura:** se agregan `PgBouncer`, la caché local, el `AgencyAdapter`, el `EmailFilterModule` y `OtpSender`.
+
+**Puertos propuestos por mí:** el documento nombra `AgencyServicePort`, pero no define puertos para el repositorio, la tabla de tareas ni el envío de OTP. Los agregué (`TripRepositoryPort`, `TareaPort`, `OtpPort`) para que los casos de uso no dependan de la infraestructura y se respete la regla de dependencias estricta. Si preferís otra solución, se sacan sin afectar al resto del diagrama.
+
+---
+
+## Vista 2A · Componentes y conectores: consulta, edición, sincronización y compartir
+
+```mermaid
+---
+title: Vista de componentes y conectores (runtime) · Consulta, edición, sincronización y compartir · Trotamundos · Iteración 3
+---
+flowchart LR
+    subgraph CLI["Clientes"]
+        PW["Panel web"]
+        subgraph MOB["App móvil"]
+            UIM["UI móvil"]
+            SYC["Cliente de sincronización"]
+            LDB[("Base local cifrada<br/>SQLCipher")]
+        end
+        DST["Navegador del destinatario<br/>vista compartida"]
+    end
+
+    GW["API Gateway / BFF<br/>rate limiting"]
+
+    subgraph NODO["Nodo de aplicación · sin estado"]
+        TQ["TripQueryUseCase"]
+        TC["TripCommandUseCase"]
+        SY["SyncUseCase"]
+        SH["ShareItineraryUseCase"]
+        CAC["Caché local LRU<br/>TTL 15 s"]
+        OTS["OtpSender"]
+    end
+
+    PGB["PgBouncer"]
+    REP[("Réplica de lectura regional")]
+    PRI[("PostgreSQL primario<br/>trips, reservations, shared_links")]
+    MAIL["Servicio de correo saliente"]
+
+    PW -->|"GET trips"| GW
+    UIM -->|"render inicial"| LDB
+    UIM -->|"edición con conexión"| GW
+    SYC --> LDB
+    SYC -->|"GET sync?cursor<br/>POST operations"| GW
+    DST -->|"OTP y GET shared-trips"| GW
+
+    GW -->|"solicitud / respuesta"| TQ
+    GW -->|"solicitud / respuesta"| TC
+    GW -->|"solicitud / respuesta"| SY
+    GW -->|"solicitud / respuesta"| SH
+
+    TQ -->|"lectura rápida"| CAC
+    TQ -->|"fallo de caché"| PGB
+    PGB -->|"lecturas"| REP
+    TQ -. "réplica atrasada<br/>respecto de X-Min-Version" .-> PRI
+
+    TC -->|"UPDATE con version<br/>misma transacción que la reserva"| PRI
+    SY -->|"deltas"| PGB
+    SY -->|"operaciones sin conexión<br/>con versión base"| PRI
+
+    SH -->|"valida en cada request<br/>nunca réplica ni caché"| PRI
+    SH -->|"genera código"| OTS
+    OTS -->|"envía"| MAIL
+    MAIL -.->|"correo con OTP"| DST
+
+    PRI ==>|"replicación"| REP
+```
+
+**Leyenda**
+
+| Conector | Significado |
+|---|---|
+| Flecha continua | Llamada síncrona (solicitud / respuesta) |
+| Flecha punteada | Ruta condicional (lectura que cae al primario) o canal fuera de banda (correo con el OTP) |
+| Flecha gruesa `==>` | Replicación de datos |
+| Cilindro | Almacén de datos |
+| Subgrafo | Agrupación de componentes que corren juntos (cliente, app móvil o proceso de aplicación) |
+
+| Componente | Responsabilidad | Driver |
+|---|---|---|
+| Caché local LRU (TTL 15 s) | Absorbe lecturas repetidas sin guardar estado de sesión | P2, S1 |
+| PgBouncer y réplica regional | Sirven `itinerary_summary` sin joins y protegen la base en picos | P2, S1 |
+| `TripCommandUseCase` | Edita la reserva y recalcula el resumen con control optimista en una sola transacción | P2, ADR-13 |
+| Base local cifrada y cliente de sync | Primer render sin red y sincronización delta en segundo plano | P3 |
+| `ShareItineraryUseCase` | Valida destinatario, token hasheado y vigencia contra el primario en cada request | SEC2 |
+
+**Notas**
+
+- Las respuestas del itinerario compartido llevan `Cache-Control: private, no-store`, por eso en esta vista no pasan por la CDN ni por la caché local.
+- El documento no indica de dónde se leen los deltas de sincronización. Los dibujé saliendo de la réplica, como el resto de las lecturas; si salen del primario, solo cambia esa flecha.
+
+---
+
+## Vista 2B · Componentes y conectores: ingesta, filtrado de correo y soporte con agencia
+
+```mermaid
+---
+title: Vista de componentes y conectores (runtime) · Ingesta, filtrado de correo y soporte con agencia · Trotamundos · Iteración 3
+---
+flowchart LR
+    USR["Usuario"]
+    GW["API Gateway / BFF"]
+    PRO["Proveedores externos"]
+    MB["Buzones de correo"]
+    AGE["Agencia preferida"]
+
+    subgraph NODO["Nodo de aplicación · sin estado"]
+        REC["Receptor de webhooks"]
+        SON["Sondeo periódico"]
+        EFM["EmailFilterModule<br/>whitelist, SPF/DKIM/DMARC,<br/>cuarentena"]
+        W["Workers de ingesta<br/>TripAssigner y MergePolicy"]
+        AS["AgencySupportUseCase"]
+        subgraph INT["Integración resiliente"]
+            CB["Circuit breaker<br/>timeout de 5 s"]
+            AP["Adaptador de proveedor"]
+            AGA["AgencyAdapter"]
+        end
+    end
+
+    PRI[("PostgreSQL primario<br/>reservas, viajes, tabla de tareas,<br/>whitelists, agency_requests")]
+
+    PRO -->|"webhook"| REC
+    REC ==>|"tarea PENDING<br/>con clave de idempotencia"| PRI
+
+    SON --> EFM
+    EFM -->|"fase 1: cabeceras<br/>fase 2: cuerpo solo si pasa"| MB
+    EFM ==>|"tarea PENDING"| PRI
+    EFM -. "descartado o cuarentena:<br/>solo hash de Message-ID" .-> PRI
+
+    W <==>|"reclama y cierra tareas"| PRI
+    W -->|"upsert idempotente y recalculo<br/>del resumen en una transacción"| PRI
+    W -->|"consulta de detalles<br/>y reintentos de agencia"| CB
+    CB --> AP
+    CB --> AGA
+    AP -->|"solicitud / respuesta"| PRO
+    AGA -->|"HTTP"| AGE
+
+    USR -->|"POST agency/support"| GW
+    GW --> AS
+    AS -->|"contexto canónico del viaje"| CB
+    AS -. "timeout o circuito abierto:<br/>tarea AGENCY_SUPPORT<br/>y ticket provisional" .-> PRI
+```
+
+**Leyenda**
+
+| Conector | Significado |
+|---|---|
+| Flecha continua | Llamada síncrona (solicitud / respuesta) |
+| Flecha gruesa `==>` | Intercambio asíncrono a través de la tabla de tareas, como en la Iteración 2 |
+| Flecha punteada | Ruta degradada o de descarte: la solicitud no se pierde (agencia) o el mensaje no se almacena (correo) |
+| Cilindro | Almacén de datos |
+| Subgrafo | Agrupación de componentes que corren juntos |
+
+| Componente | Responsabilidad | Driver |
+|---|---|---|
+| `EmailFilterModule` | Pide primero solo cabeceras, aplica whitelist y autenticidad, y descarta sin guardar el cuerpo | RF-08, SEC1 |
+| Workers de ingesta | Upsert idempotente y ordenado, asignación a viaje y precedencia manual vs proveedor | ADR-13 |
+| Circuit breaker + `AgencyAdapter` | Aísla la llamada a la agencia; si falla, `AgencySupportUseCase` encola la tarea y entrega un ticket provisional | U2 |
+| Tabla de tareas | Reintentos con backoff de 10 s, 30 s y 60 s, y luego crecientes hasta 24 h | U2 |
+
+---
+
+## Vista 3 · Despliegue: lectura regional y dispositivos
+
+```mermaid
+---
+title: Vista de despliegue (asignación) · Trotamundos · Iteración 3
+---
+flowchart TB
+    subgraph DEV["Dispositivos y navegadores"]
+        MOBD["Teléfono<br/>app móvil y base SQLCipher<br/>clave en Keystore / Keychain"]
+        BRW["Navegador web<br/>panel y vista compartida"]
+    end
+
+    DNS["DNS global con health checks<br/>failover automático"]
+    CDN["CDN<br/>solo recursos estáticos"]
+    EXT["Agencia, proveedores y<br/>servicios de correo"]
+
+    subgraph REA["Región A"]
+        LBA["Balanceador regional"]
+        subgraph A1Z["Zona de disponibilidad 1"]
+            NA1["Nodo de aplicación<br/>casos de uso, workers, sondeo,<br/>caché local y circuit breakers"]
+            PGA1["PgBouncer"]
+            DBA[("PostgreSQL primario<br/>incluye tabla de tareas")]
+        end
+        subgraph A2Z["Zona de disponibilidad 2"]
+            NA2["Nodo de aplicación<br/>mismo contenido, sin estado"]
+            PGA2["PgBouncer"]
+            DBA2[("Réplica de lectura regional")]
+        end
+    end
+
+    subgraph REB["Región B · datos multirregión: Iteración 4"]
+        LBB["Balanceador regional"]
+        NB1["Nodo de aplicación<br/>mismo contenido, sin estado"]
+        PGB1["PgBouncer"]
+        DBB[("Réplica entre regiones")]
+    end
+
+    BRW -->|"estáticos"| CDN
+    BRW -->|"API"| DNS
+    MOBD -->|"API y sincronización"| DNS
+    DNS --> LBA
+    DNS -. "failover" .-> LBB
+
+    LBA --> NA1
+    LBA --> NA2
+    NA1 -->|"lecturas"| PGA1
+    NA2 -->|"lecturas"| PGA2
+    PGA1 --> DBA2
+    PGA2 --> DBA2
+    NA1 -->|"escrituras, tareas<br/>y validación de enlaces"| DBA
+    NA2 -->|"escrituras, tareas<br/>y validación de enlaces"| DBA
+    DBA ==>|"replicación síncrona"| DBA2
+    DBA ==>|"replicación entre regiones"| DBB
+
+    LBB --> NB1
+    NB1 -.->|"lecturas"| PGB1
+    PGB1 -.-> DBB
+
+    NA1 <-->|"llamadas salientes"| EXT
+    NA2 <-->|"llamadas salientes"| EXT
+
+    style REB stroke-dasharray: 5 5
+```
+
+**Leyenda**
+
+| Símbolo | Significado |
+|---|---|
+| Subgrafo "Región" | Unidad de falla total (A1). El borde discontinuo marca lo que todavía no está definido |
+| Subgrafo "Zona de disponibilidad" | Unidad de falla parcial |
+| Flecha continua | Tráfico de solicitudes y de datos |
+| Flecha gruesa `==>` | Replicación de datos |
+| Flecha punteada | Camino que solo se activa en failover o que se define en la Iteración 4 |
+| Cilindro | Nodo de almacenamiento |
 | Interfaz | Origen → Destino | Descripción |
 |---|---|---|
 | `GET /api/v1/trips`, `GET /api/v1/trips/{id}` | UI → `TripQueryUseCase` | Devuelve `itinerary_summary`; acepta `X-Min-Version` |
