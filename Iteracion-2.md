@@ -122,7 +122,7 @@ La numeración continúa la de la Iteración 1 (ADR-01 a ADR-05).
 - **Contexto:** P1 (≤ 5 min) y P5 (≤ 15 min) exigen procesar de forma asíncrona eventos de webhooks, APIs y buzones, sin perder datos.
 - **Decisión:** tabla relacional de tareas con estados PENDING, PROCESSING, DONE y FAILED, procesada por workers locales en hilos de segundo plano.
 - **Alternativas descartadas:** ingesta síncrona directa (se bloquea ante fallas externas) y broker externo como Kafka o RabbitMQ (alta complejidad operativa).
-- **Consecuencias:** reutiliza el motor de base de datos existente, absorbe variaciones de carga y permite reintentos con backoff. Riesgo (observación mía): las tareas comparten motor con las lecturas del panel y, en multirregión, hay que evitar que dos workers tomen la misma tarea.
+- **Consecuencias:** reutiliza el motor de base de datos existente, absorbe variaciones de carga y permite reintentos con backoff. Riesgo: las tareas comparten motor con las lecturas del panel y, en multirregión, hay que evitar que dos workers tomen la misma tarea.
 
 ### ADR-07 · Circuit breaker en memoria con degradación controlada
 
@@ -130,7 +130,7 @@ La numeración continúa la de la Iteración 1 (ADR-01 a ADR-05).
 - **Contexto:** A2 exige que el 100 % de las lecturas del panel se sigan sirviendo si un proveedor cae o responde lento.
 - **Decisión:** circuit breaker en memoria dentro de la capa de infraestructura; ante fallos consecutivos corta el tráfico al proveedor y sirve el último dato conocido, marcando su antigüedad.
 - **Alternativas descartadas:** timeout con reintentos simples (consumo de recursos compartidos y bloqueos en cascada).
-- **Consecuencias:** las fallas externas no saturan los hilos de la aplicación y las consultas siguen operativas. Riesgo (observación mía): el estado del breaker es por instancia y no se comparte.
+- **Consecuencias:** las fallas externas no saturan los hilos de la aplicación y las consultas siguen operativas. Riesgo: el estado del breaker es por instancia y no se comparte.
 
 ### ADR-08 · Cifrado simétrico de aplicación (AES-256) para credenciales de correo
 
@@ -138,7 +138,8 @@ La numeración continúa la de la Iteración 1 (ADR-01 a ADR-05).
 - **Contexto:** SEC1 exige 0 credenciales en texto plano y aislamiento de acceso para el escaneo de buzones.
 - **Decisión:** cifrar las credenciales con AES-256 desde la aplicación; la clave maestra se administra mediante variables de entorno aisladas.
 - **Alternativas descartadas:** texto plano (seguridad nula) y Vault con KMS (alta complejidad para el alcance del sistema).
-- **Consecuencias:** los datos quedan cifrados en reposo y se protege ante la exposición directa de la base, sin infraestructura externa. Riesgo (observación mía): la clave debe estar disponible en cada región y no hay rotación definida.
+- **Consecuencias:** los datos quedan cifrados en reposo y se protege ante la exposición directa de la base, sin infraestructura externa. Riesgo: la clave debe estar disponible en cada región y no hay rotación definida.
+
 ### Proteccion de credenciales:
 <img width="1600" height="1152" alt="proteccion" src="https://github.com/user-attachments/assets/06f53211-095a-4251-929c-cd3657157300" />
 
