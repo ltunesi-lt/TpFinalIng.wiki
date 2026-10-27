@@ -255,6 +255,5 @@ Pendientes de la iteración:
 - Definir qué pasa con la tabla de tareas y el circuit breaker en multirregión, y la rotación de la clave maestra.
 - RF-03 se optimiza en la Iteración 3 (columna JSON resumen).
 
-# ADRs · Trotamundos · Iteración 2
-
 ---
+[Ver documentacion ADRs](https://github.com/ltunesi-lt/TpFinalIng/wiki/ADRs-proyecto)
