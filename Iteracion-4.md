@@ -162,8 +162,9 @@ RETURNING *;
 | Recursos de idioma | Clientes → CDN | `GET /i18n/{locale}.json` versionado por hash |
 | Telemetría | Servicios → colector OTel | Métricas, trazas y logs con `trace_id` |
 
-### Vista de componentes y conectores (tiempo de ejecución, multirregión)
+## Vista de componentes y conectores (tiempo de ejecución, multirregión)
 
+```mermaid
 flowchart LR
     %% ---------- Clientes ----------
     subgraph CLI["Clientes"]
@@ -184,7 +185,7 @@ flowchart LR
         TQA["TaskQueuePort<br/>adaptador PostgreSQL"]:::newc
         I18NA["Módulo i18n<br/>ICU MessageFormat, Intl, UTC + zona IANA"]:::newc
         PRIM[("PostgreSQL primario<br/>Multi-AZ síncrono<br/>tabla tasks particionada<br/>pool propio de trabajadores")]:::oldc
-        ANA[("Réplica analítica<br/>puerto 5433<br/>esquema analytics_views<br/>max_standby_streaming_delay alto")]:::oldc
+        ANA[("Réplica analítica<br/>puerto 5433<br/>esquema analytics_views<br/>max_standby_streaming_delay alto")]:::newc
     end
 
     %% ---------- Región B (lectura y standby) ----------
@@ -203,7 +204,7 @@ flowchart LR
         GHA["GitHub Actions<br/>lint OpenAPI, oasdiff, Prism,<br/>Schemathesis, cron de deriva"]:::newc
         ORQ["Orquestador Azul/Verde<br/>tráfico 5 → 50 → 100 %<br/>rollback automático"]:::newc
         SHUT["Gestor de apagado suave<br/>SIGTERM, gracia 30 s, libera tareas"]:::newc
-        SM["Gestor de secretos<br/>pepper HMAC, claves de cifrado"]:::oldc
+        SM["Gestor de secretos<br/>pepper HMAC, claves de cifrado"]:::newc
         OTEL["Colector OpenTelemetry<br/>métricas, trazas, logs"]:::newc
         SYN["Sondas sintéticas<br/>multirregión"]:::newc
         ALR["Alertas por consumo<br/>del presupuesto de error"]:::newc
@@ -272,6 +273,7 @@ flowchart LR
     style RB fill:#fafafa,stroke:#424242,stroke-width:2px
     style OPS fill:#ffffff,stroke:#9e9e9e
     style EXT fill:#ffffff,stroke:#9e9e9e
+end
 
 <html>
 <body>
