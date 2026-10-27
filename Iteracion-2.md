@@ -88,9 +88,23 @@ Los nombres de los elementos son una propuesta mía a partir del texto de la ite
 
 ## Paso 6 · Interfaces entre elementos
 
-### Vista 1 · Módulos: capas refinadas con sus dependencias
+# Trotamundos · Iteración 2 · Vistas arquitectónicas
 
-mermaid
+Siguiendo la clasificación de vistas de *Designing Software Architecture* (Cervantes y Kazman), se documentan tres vistas, una por cada tipo:
+
+| Vista | Tipo | Qué responde |
+|---|---|---|
+| Vista 1 · Módulos (capas y usos) | Módulos | Cómo se reparte el código y quién depende de quién |
+| Vista 2 · Componentes y conectores | C&C (runtime) | Cómo interactúan los elementos en ejecución |
+| Vista 3 · Despliegue | Asignación | En qué nodos corre cada elemento |
+
+Los diagramas de estados de la tarea, del circuit breaker y las secuencias ya existentes siguen siendo válidos y no se repiten.
+
+---
+
+## Vista 1 · Módulos: capas refinadas con sus dependencias
+
+```mermaid
 ---
 title: Vista de módulos (capas y usos) · Trotamundos · Iteración 2
 ---
@@ -141,31 +155,31 @@ flowchart TB
     classDef nuevo fill:#e3f2fd,stroke:#1565c0,color:#000;
     class PP,TP puerto;
     class WK,REC,SON,TT,CB,CIF nuevo;
+```
 
-
-*Leyenda*
+**Leyenda**
 
 | Símbolo | Significado |
 |---|---|
-| Flecha continua A → B | A usa a B. La dependencia va hacia la capa inferior o hacia un puerto del dominio |
-| Flecha punteada A ⇢ B con "implementa" | A implementa el contrato que B define (inversión de dependencias, heredada de la Iteración 1) |
-| Hexágono | Puerto definido por el dominio. ProviderPort es heredado; TareaPort es una propuesta |
+| Flecha continua `A → B` | A usa a B. La dependencia va hacia la capa inferior o hacia un puerto del dominio |
+| Flecha punteada `A ⇢ B` con "implementa" | A implementa el contrato que B define (inversión de dependencias, heredada de la Iteración 1) |
+| Hexágono | Puerto definido por el dominio. `ProviderPort` es heredado; `TareaPort` es una propuesta |
 | Fondo azul | Módulo nuevo o refinado en esta iteración |
 | Etiquetas P1, P5, A2, SEC1 | Driver que sostiene el módulo |
 
-*Qué cambió respecto de la Iteración 1*
+**Qué cambió respecto de la Iteración 1**
 
-- El módulo "Ingesta" de la capa de Aplicación se concreta en *Workers de ingesta*.
-- La "Cola de ingesta" de la capa de Infraestructura se reemplaza por la *tabla de tareas* (Alt-A3), con su repositorio.
+- El módulo "Ingesta" de la capa de Aplicación se concreta en **Workers de ingesta**.
+- La "Cola de ingesta" de la capa de Infraestructura se reemplaza por la **tabla de tareas** (Alt-A3), con su repositorio.
 - Se agregan el circuit breaker, el cifrado y los dos receptores (webhooks y sondeo).
-- TareaPort es una propuesta: sin él, los workers (Aplicación) tendrían que depender de la infraestructura y se rompería la regla de dependencias estricta. Se puede descartar si se prefiere otra solución.
+- `TareaPort` es una propuesta: sin él, los workers (Aplicación) tendrían que depender de la infraestructura y se rompería la regla de dependencias estricta. Se puede descartar si se prefiere otra solución.
 - Se omiten los módulos que no cambian (Archivado, Viaje, Reserva, Whitelists).
 
 ---
 
-### Vista 2 · Componentes y conectores: pipeline de ingesta y resiliencia en ejecución
+## Vista 2 · Componentes y conectores: pipeline de ingesta y resiliencia en ejecución
 
-mermaid
+```mermaid
 ---
 title: Vista de componentes y conectores (runtime) · Trotamundos · Iteración 2
 ---
@@ -206,14 +220,14 @@ flowchart LR
     CB -->|"llamada con corte"| AP
     AP -->|"solicitud / respuesta"| EXT
     CB -. "circuito abierto:<br/>último dato conocido" .-> DB
+```
 
-
-*Leyenda*
+**Leyenda**
 
 | Conector | Significado |
 |---|---|
 | Flecha continua | Llamada síncrona (solicitud / respuesta) |
-| Flecha gruesa ==> | Intercambio asíncrono a través de la tabla de tareas: quien escribe y quien procesa no se esperan entre sí |
+| Flecha gruesa `==>` | Intercambio asíncrono a través de la tabla de tareas: quien escribe y quien procesa no se esperan entre sí |
 | Flecha punteada | Ruta degradada: con el circuito abierto se sirve el último dato conocido desde la base local |
 | Cilindro | Almacén de datos |
 | Subgrafo | Agrupación de componentes que corren en el mismo proceso |
@@ -228,9 +242,9 @@ flowchart LR
 
 ---
 
-### Vista 3 · Despliegue: dónde corre cada elemento y qué queda pendiente en multirregión
+## Vista 3 · Despliegue: dónde corre cada elemento y qué queda pendiente en multirregión
 
-mermaid
+```mermaid
 ---
 title: Vista de despliegue (asignación) · Trotamundos · Iteración 2
 ---
@@ -271,138 +285,34 @@ flowchart TB
     NA1 <-->|"llamadas salientes"| EXT
     NA2 <-->|"llamadas salientes"| EXT
     NB1 -. "llamadas salientes" .-> EXT
+```
 
-
-*Leyenda*
+**Leyenda**
 
 | Símbolo | Significado |
 |---|---|
 | Subgrafo "Región" | Unidad de falla total (A1) |
 | Subgrafo "Zona de disponibilidad" | Unidad de falla parcial |
 | Flecha continua | Tráfico de solicitudes y de datos |
-| Flecha gruesa ==> | Replicación de datos |
+| Flecha gruesa `==>` | Replicación de datos |
 | Flecha punteada | Camino que solo se activa en failover o que todavía no está definido |
 | Cilindro | Nodo de almacenamiento |
 
-*Qué cambia respecto de la Iteración 1*
+**Qué cambia respecto de la Iteración 1**
 
 - No hay cola de ingesta por región: la cola vive en la base primaria como tabla de tareas.
 - Los workers, el receptor, el sondeo, el circuit breaker y el cifrado corren dentro de cada nodo de aplicación; no se agregan nodos ni infraestructura externa.
-- La clave maestra se inyecta por variables de entorno en cada nodo
+- La clave maestra se inyecta por variables de entorno en cada nodo.
 
-### Pipeline de ingesta (tabla de tareas)
+**Pendientes que el diagrama hace visibles** (ya listados en el Paso 7 de la iteración)
 
-```mermaid
-flowchart LR
-    subgraph Fuentes
-        WH["Webhooks / APIs<br/>de proveedores"]
-        MB["Buzones de correo"]
-    end
+| Tema | Pregunta abierta |
+|---|---|
+| Tabla de tareas en multirregión | La Región B solo tiene una réplica. Tras el failover hay que promoverla a primaria antes de que los workers puedan reclamar tareas |
+| Sondeo en varios nodos | Si cada nodo sondea los mismos buzones se crean tareas duplicadas; hace falta una clave de unicidad o un único sondeador activo |
+| Circuit breaker en memoria | Cada nodo tiene su propio estado del circuito; no se comparte entre nodos ni regiones |
+| Rotación de la clave maestra | No está definida para los nodos de ambas regiones |
 
-    WH --> R["Receptor"]
-    MB --> S["Sondeo periódico"]
-    R -->|"registra PENDING"| T[("Tabla de tareas")]
-    S -->|"registra PENDING"| T
-    T -->|"reclama: PROCESSING"| W["Workers locales"]
-    W --> N["Normalizar al<br/>modelo canónico"]
-    N --> P[("Persistencia")]
-    P --> OK["DONE"]
-    W -->|"error"| F["FAILED"]
-    F -->|"reintento con backoff"| T
-
-    classDef meta fill:#eef,stroke:#88a;
-    class T,P meta;
-```
-
-### Estados posibles de una tarea
-
-```mermaid
-stateDiagram-v2
-    [*] --> PENDING: receptor / sondeo registra la tarea
-    PENDING --> PROCESSING: un worker la reclama
-    PROCESSING --> DONE: normalizada y persistida
-    PROCESSING --> FAILED: error durante el procesamiento
-    FAILED --> PENDING: reintento con backoff
-    DONE --> [*]
-```
-
-> Nota: la transición FAILED → PENDING representa los reintentos con backoff mencionados en la Decisión A; el texto de la iteración no define un límite de reintentos.
-
-### Circuit breaker
-
-```mermaid
-stateDiagram-v2
-    [*] --> Cerrado
-    Cerrado --> Abierto: fallos consecutivos
-    Abierto --> SemiAbierto: pasa el tiempo de corte
-    SemiAbierto --> Cerrado: llamada de prueba exitosa
-    SemiAbierto --> Abierto: llamada de prueba fallida
-
-    note right of Cerrado
-        El tráfico llega al proveedor
-    end note
-    note right of Abierto
-        Sin tráfico al proveedor.
-        Se sirve el último dato conocido
-        con su antigüedad.
-    end note
-```
-
-```mermaid
-sequenceDiagram
-    participant A as Aplicación
-    participant CB as Circuit breaker
-    participant P as Proveedor externo
-    participant DB as Base local
-
-    A->>CB: consulta
-    alt circuito cerrado
-        CB->>P: llamada
-        P-->>CB: respuesta
-        CB-->>A: dato actualizado
-    else circuito abierto
-        CB->>DB: último dato conocido
-        DB-->>CB: dato + antigüedad
-        CB-->>A: lectura degradada
-    end
-```
-
-> Nota: el estado "Semi-abierto" es el patrón estándar de circuit breaker; la iteración solo describe "corta temporalmente".
-
-### Protección de credenciales
-
-```mermaid
-sequenceDiagram
-    participant U as Usuario
-    participant APP as Aplicación
-    participant ENC as Cifrado AES-256
-    participant ENV as Variables de entorno<br/>(clave maestra)
-    participant DB as Base de datos
-    participant S as Sondeo de buzones
-    participant MB as Buzón de correo
-
-    U->>APP: entrega credencial / token
-    APP->>ENC: cifrar
-    ENC->>ENV: obtiene clave maestra
-    ENV-->>ENC: clave
-    ENC-->>APP: texto cifrado
-    APP->>DB: guarda solo texto cifrado
-
-    Note over S,DB: Cada ciclo de sondeo
-    S->>DB: lee texto cifrado
-    S->>ENC: descifrar al usarla
-    ENC-->>S: credencial
-    S->>MB: escanea el buzón
-```
-
-Las interfaces también son una opción, a partir de los estados y roles que describe el texto.
-
-| Interfaz | Entre | Descripción |
-| --- | --- | --- |
-| `ProviderPort` (heredada) | Dominio ← Infraestructura | Contrato común; el circuit breaker envuelve las llamadas del adaptador sin cambiar el contrato |
-| Tabla de tareas | Receptores y sondeo → Workers | Los receptores insertan tareas PENDING; los workers las reclaman (PROCESSING) y las cierran en DONE o FAILED |
-| Lectura degradada | Circuit breaker → Aplicación | Con el circuito abierto, se devuelve el último dato conocido con su antigüedad |
-| Cifrado de credenciales | Sondeo de buzones → Persistencia | El sondeo descifra la credencial al usarla; en la base solo hay texto cifrado |
 
 ## Paso 7 · Verificación y refinamiento
 
