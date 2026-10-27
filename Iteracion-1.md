@@ -112,4 +112,6 @@ Refinamiento en las iteraciones siguientes:
 - Iteración 2: RF-02 y RF-08 (procesamiento de correo asíncrono y whitelists).
 - Iteración 3: RF-03 (resumen JSON), RF-06 (agencia, U2) y RF-09 (SEC2).
 - Iteración 4: RF-10 (réplica de lectura, P4).
-[Ver documentacion de ADRs](https://github.com/ltunesi-lt/TpFinalIng/wiki/ADRs-%E2%80%90-iteracion-1)
+
+
+[Ver documentacion de ADRs](https://github.com/ltunesi-lt/TpFinalIng/wiki/ADRs-proyecto)
