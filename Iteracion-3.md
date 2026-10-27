@@ -308,3 +308,4 @@ El diseño cubre los cinco drivers y cierra RF-04, RF-08 y la agrupación por vi
 
 ---
 
+[Ver documentacion de ADRs](https://github.com/ltunesi-lt/TpFinalIng/wiki/ADRs-proyecto)
