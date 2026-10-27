@@ -1,4 +1,4 @@
- Trotamundos · Iteración 4 (ADD) - Versión Corregida
+## Trotamundos · Iteración 4 (ADD) 
 
 ## Paso 1 · Confirmar información de requerimientos
 
