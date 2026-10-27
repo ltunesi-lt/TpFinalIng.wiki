@@ -78,24 +78,246 @@ El sistema se divide en cuatro capas, cada una con una responsabilidad única. E
 
 ## Paso 6 · Interfaces entre elementos
 
-## Vista de capas
 
-<img width="1000" height="820" alt="vista-de-capas-ult" src="https://github.com/user-attachments/assets/76b0db6f-6a81-4cc8-8832-ce416a7b6810" />
+---
 
-## Vista de despliegue
+## Vista 1 · Módulos: estilo en capas con dependencias estrictas
 
-<img width="1120" height="725" alt="vista-de-despliegue-ult" src="https://github.com/user-attachments/assets/700f2006-4c11-4e92-8738-26a205fc9d2b" />
+```mermaid
+---
+title: Vista de módulos (capas) · Trotamundos · Iteración 1
+---
+flowchart TB
+    subgraph PRES["Capa de Presentación"]
+        WEB["Web"]
+        MOB["App móvil"]
+        GW["API Gateway / BFF"]
+    end
 
-La interfaz clave es `ProviderPort`: la define el dominio y la implementa un adaptador por proveedor. Entre capas, cada una expone sus servicios solo a la capa superior.
+    subgraph APP["Capa de Aplicación"]
+        GV["Gestión de viajes<br/>RF-03, RF-04"]
+        ING["Ingesta<br/>RF-01, RF-02"]
+        NOT["Notificaciones<br/>RF-07"]
+        ARC["Archivado<br/>RF-05"]
+    end
 
-| Interfaz | Entre | Descripción |
-| --- | --- | --- |
-| `ProviderPort` | Dominio ← Infraestructura | Contrato común versionado (OpenAPI) sobre el modelo canónico; un adaptador por aerolínea, hotel, rentadora, tren, bus y agencia preferida |
-| API Gateway / BFF | Presentación → Aplicación | Punto de entrada de web y app móvil; aplica rate limiting y load shedding |
-| Casos de uso | Aplicación → Dominio | Gestión de viajes, ingesta, notificaciones y archivado operan sobre viaje, reserva y whitelists |
-| Cola de ingesta | Infraestructura (entrada de RF-01 y RF-02) | Absorbe ráfagas para no perder actualizaciones |
-| Caché y persistencia | Aplicación → Infraestructura | Caché distribuida protege la lectura (RF-03); réplicas de lectura y replicación de datos entre regiones |
-| DNS global y health checks | Infraestructura (despliegue) | Redirige el tráfico a una región sana ante una caída |
+    subgraph DOM["Capa de Dominio"]
+        VIA["Viaje"]
+        RES["Reserva"]
+        MC["Modelo canónico"]
+        WL["Whitelists y filtros<br/>RF-08"]
+        PP{{"ProviderPort"}}
+    end
+
+    subgraph INF["Capa de Infraestructura e Integración"]
+        PER["Persistencia"]
+        CAC["Caché"]
+        COL["Cola de ingesta"]
+        ADP["Adaptadores de proveedores<br/>y agencia preferida"]
+        ADC["Adaptadores de correo"]
+    end
+
+    WEB --> GW
+    MOB --> GW
+    GW --> GV
+    GW --> NOT
+    GV --> VIA
+    GV --> RES
+    ING --> MC
+    ING --> WL
+    NOT --> VIA
+    ARC --> VIA
+
+    PER -. "persiste" .-> VIA
+    PER -. "persiste" .-> RES
+    ADP -. "implementa" .-> PP
+    ADC -. "alimenta" .-> ING
+    GV --> CAC
+    ING --> COL
+    GV --> PER
+
+    classDef capa fill:#f5f5f5,stroke:#555,color:#000;
+    classDef puerto fill:#fff3cd,stroke:#b8860b,color:#000;
+    class PP puerto;
+```
+
+**Leyenda**
+
+| Símbolo | Significado |
+|---|---|
+| Flecha continua `A → B` | A usa a B. La dependencia va solo hacia la capa inferior |
+| Flecha punteada `A ⇢ B` con "implementa" | A implementa el contrato que B define (inversión de dependencias) |
+| Hexágono `ProviderPort` | Puerto definido por el dominio; es el punto de extensión para nuevos proveedores (I1/M1) |
+| Módulos con RF | Requerimiento funcional principal que cubren |
+
+El dominio no depende de nadie. La infraestructura depende del dominio a través de puertos, de modo que un proveedor nuevo es un adaptador nuevo y no toca dominio ni aplicación.
+
+---
+
+## Vista 2 · Componentes y conectores: ingesta y consulta en tiempo de ejecución
+
+```mermaid
+---
+title: Vista de componentes y conectores (runtime) · Trotamundos · Iteración 1
+---
+flowchart LR
+    subgraph CLI["Clientes"]
+        WEBC["Navegador web"]
+        MOBC["App móvil"]
+    end
+
+    CDN["CDN"]
+    GW["API Gateway / BFF<br/>rate limiting y load shedding"]
+
+    subgraph SVC["Servicios de aplicación · sin estado, autoescalado"]
+        SV["Servicio de viajes<br/>consulta y gestión manual"]
+        SI["Servicio de ingesta"]
+        SN["Servicio de notificaciones"]
+        SA["Proceso de archivado"]
+    end
+
+    subgraph DAT["Datos"]
+        CACH[("Caché distribuida")]
+        DBP[("Base de datos primaria")]
+        DBR[("Réplica de lectura")]
+        QUE[("Cola de ingesta")]
+    end
+
+    subgraph ADA["Adaptadores de integración"]
+        AP["Adaptador por proveedor<br/>implementa ProviderPort"]
+        AM["Adaptador de correo<br/>sondeo y escaneo"]
+    end
+
+    subgraph EXT["Sistemas externos"]
+        PRO["Aerolíneas, hoteles,<br/>rentadoras, trenes y buses"]
+        AGE["Agencia preferida"]
+        COR["Servicios de correo"]
+    end
+
+    WEBC --> CDN --> GW
+    MOBC --> GW
+    GW -->|"solicitud / respuesta"| SV
+    SV -->|"lectura"| CACH
+    CACH -. "falla de caché" .-> DBR
+    SV -->|"escritura"| DBP
+    DBP == "replicación" ==> DBR
+
+    PRO -->|"eventos y actualizaciones"| AP
+    COR --> AM
+    AP -. "publica" .-> QUE
+    AM -. "publica" .-> QUE
+    QUE -. "consume" .-> SI
+    SI --> DBP
+    SI -. "cambio relevante" .-> SN
+    SN -->|"avisa"| GW
+    SA --> DBP
+    AP <-->|"detalles y cancelaciones"| AGE
+    AP -->|"consulta de detalles"| PRO
+```
+
+**Leyenda**
+
+| Conector | Significado |
+|---|---|
+| Flecha continua | Llamada síncrona (solicitud / respuesta) |
+| Flecha punteada | Comunicación asíncrona: mensajes a través de la cola de ingesta |
+| Flecha gruesa `==>` | Replicación de datos |
+| Cilindro | Almacén de datos |
+
+| Componente | Responsabilidad | Táctica que sostiene |
+|---|---|---|
+| API Gateway / BFF | Punto de entrada único, rate limiting y load shedding | S1 |
+| Caché distribuida y réplica de lectura | Protegen la lectura del panel (RF-03) | S1 |
+| Cola de ingesta | Absorbe ráfagas de actualizaciones sin perderlas | S1 |
+| Adaptador por proveedor | Traduce cada API al modelo canónico vía `ProviderPort` | I1/M1 |
+| Servicios de aplicación sin estado | Se replican y se autoescalan por capa | A1, S1 |
+
+---
+
+## Vista 3 · Despliegue: multi-AZ y multirregión con failover
+
+```mermaid
+---
+title: Vista de despliegue multi-AZ y multirregión · Trotamundos · Iteración 1
+---
+flowchart TB
+    USR["Usuarios web y móvil"]
+    DNS["DNS global con health checks<br/>failover automático"]
+    CDN["CDN"]
+
+    subgraph REA["Región A"]
+        LBA["Balanceador regional"]
+        subgraph A1Z["Zona de disponibilidad 1"]
+            APA1["Nodos Presentación y Aplicación<br/>sin estado, autoescalado"]
+            CAA1["Nodo de caché"]
+            DBA1[("Base de datos primaria")]
+        end
+        subgraph A2Z["Zona de disponibilidad 2"]
+            APA2["Nodos Presentación y Aplicación<br/>sin estado, autoescalado"]
+            CAA2["Nodo de caché"]
+            DBA2[("Réplica de lectura")]
+        end
+        QA[("Cola de ingesta")]
+    end
+
+    subgraph REB["Región B"]
+        LBB["Balanceador regional"]
+        subgraph B1Z["Zona de disponibilidad 1"]
+            APB1["Nodos Presentación y Aplicación<br/>sin estado, autoescalado"]
+            CAB1["Nodo de caché"]
+            DBB1[("Réplica entre regiones")]
+        end
+        subgraph B2Z["Zona de disponibilidad 2"]
+            APB2["Nodos Presentación y Aplicación<br/>sin estado, autoescalado"]
+            CAB2["Nodo de caché"]
+            DBB2[("Réplica de lectura")]
+        end
+        QB[("Cola de ingesta")]
+    end
+
+    EXT["Proveedores de viaje,<br/>agencia y correo"]
+
+    USR --> DNS
+    USR --> CDN
+    DNS --> LBA
+    DNS --> LBB
+    LBA --> APA1
+    LBA --> APA2
+    LBB --> APB1
+    LBB --> APB2
+    APA1 --> CAA1
+    APA2 --> CAA2
+    APA1 --> DBA1
+    APA2 --> DBA2
+    APA1 --> QA
+    APB1 --> DBB1
+    APB2 --> DBB2
+    APB1 --> QB
+    DBA1 == "replicación síncrona" ==> DBA2
+    DBA1 == "replicación entre regiones" ==> DBB1
+    DBB1 == "replicación" ==> DBB2
+    APA1 --> EXT
+    APB1 --> EXT
+```
+
+**Leyenda**
+
+| Símbolo | Significado |
+|---|---|
+| Subgrafo "Región" | Unidad de falla total (A1: caída de región) |
+| Subgrafo "Zona de disponibilidad" | Unidad de falla parcial; cada capa se replica en al menos dos |
+| Flecha continua | Tráfico de solicitudes |
+| Flecha gruesa `==>` | Replicación de datos dentro y entre regiones |
+| Cilindro | Nodo de almacenamiento |
+
+**Cómo el despliegue cubre los drivers**
+
+| Driver | Mecanismo en este diagrama |
+|---|---|
+| A1 · Caída de región | DNS global con health checks desvía el tráfico a la región sana; los datos ya están replicados |
+| S1 · Pico masivo | Nodos sin estado con autoescalado, caché, réplicas de lectura, cola de ingesta y CDN |
+| Cambios de versión | Despliegue blue/green sobre los nodos sin estado (ADR-03) |
+
 
 ## Paso 7 · Verificación y refinamiento
 
