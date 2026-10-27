@@ -88,20 +88,6 @@ Los nombres de los elementos son una propuesta mía a partir del texto de la ite
 
 ## Paso 6 · Interfaces entre elementos
 
-# Trotamundos · Iteración 2 · Vistas arquitectónicas
-
-Siguiendo la clasificación de vistas de *Designing Software Architecture* (Cervantes y Kazman), se documentan tres vistas, una por cada tipo:
-
-| Vista | Tipo | Qué responde |
-|---|---|---|
-| Vista 1 · Módulos (capas y usos) | Módulos | Cómo se reparte el código y quién depende de quién |
-| Vista 2 · Componentes y conectores | C&C (runtime) | Cómo interactúan los elementos en ejecución |
-| Vista 3 · Despliegue | Asignación | En qué nodos corre cada elemento |
-
-Los diagramas de estados de la tarea, del circuit breaker y las secuencias ya existentes siguen siendo válidos y no se repiten.
-
----
-
 ## Vista 1 · Módulos: capas refinadas con sus dependencias
 
 ```mermaid
@@ -303,16 +289,6 @@ flowchart TB
 - No hay cola de ingesta por región: la cola vive en la base primaria como tabla de tareas.
 - Los workers, el receptor, el sondeo, el circuit breaker y el cifrado corren dentro de cada nodo de aplicación; no se agregan nodos ni infraestructura externa.
 - La clave maestra se inyecta por variables de entorno en cada nodo.
-
-**Pendientes que el diagrama hace visibles** (ya listados en el Paso 7 de la iteración)
-
-| Tema | Pregunta abierta |
-|---|---|
-| Tabla de tareas en multirregión | La Región B solo tiene una réplica. Tras el failover hay que promoverla a primaria antes de que los workers puedan reclamar tareas |
-| Sondeo en varios nodos | Si cada nodo sondea los mismos buzones se crean tareas duplicadas; hace falta una clave de unicidad o un único sondeador activo |
-| Circuit breaker en memoria | Cada nodo tiene su propio estado del circuito; no se comparte entre nodos ni regiones |
-| Rotación de la clave maestra | No está definida para los nodos de ambas regiones |
-
 
 ## Paso 7 · Verificación y refinamiento
 
