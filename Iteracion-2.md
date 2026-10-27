@@ -87,46 +87,210 @@ Los nombres de los elementos son una propuesta mía a partir del texto de la ite
 | Infraestructura e Integración | Cifrado de credenciales (AES-256) | Cifrar y descifrar credenciales de correo con la clave maestra del entorno | C |
 
 ## Paso 6 · Interfaces entre elementos
-# Trotamundos · Iteración 2 · Diagramas
 
-## Capas refinadas
+### Vista 1 · Módulos: capas refinadas con sus dependencias
 
-```mermaid
+mermaid
+---
+title: Vista de módulos (capas y usos) · Trotamundos · Iteración 2
+---
 flowchart TB
-    subgraph PRES["Presentación (sin cambios)"]
-        UI["Panel de viajes"]
+    subgraph PRES["Capa de Presentación · sin cambios"]
+        GW["API Gateway / BFF"]
     end
 
-    subgraph APP["Aplicación (refinada)"]
-        W["Workers locales<br/>hilos en segundo plano"]
+    subgraph APP["Capa de Aplicación · refinada"]
+        GV["Gestión de viajes<br/>RF-03, RF-04"]
+        NOT["Notificaciones<br/>RF-07"]
+        WK["Workers de ingesta<br/>reclamo, normalización y reintentos<br/>P1, P5"]
     end
 
-    subgraph DOM["Dominio (sin cambios)"]
-        PP["ProviderPort"]
+    subgraph DOM["Capa de Dominio · sin cambios, salvo el puerto nuevo"]
+        MC["Modelo canónico"]
+        PP{{"ProviderPort<br/>heredado"}}
+        TP{{"TareaPort<br/>propuesto"}}
     end
 
-    subgraph INF["Infraestructura e Integración (refinada)"]
-        R["Receptor de webhooks y<br/>consultas a APIs de proveedores"]
-        S["Sondeo periódico de buzones"]
-        T[("Tabla de tareas")]
-        CB["Circuit breaker<br/>por adaptador de proveedor"]
-        C["Cifrado de credenciales<br/>AES-256"]
-        DB[("Base de datos")]
+    subgraph INF["Capa de Infraestructura e Integración · refinada"]
+        REC["Receptor de webhooks y<br/>consultas a APIs de proveedores<br/>P1"]
+        SON["Sondeo periódico de buzones<br/>P5"]
+        TT["Repositorio de tareas<br/>tabla de tareas"]
+        ADP["Adaptadores de proveedores<br/>y agencia preferida"]
+        CB["Circuit breaker<br/>por adaptador · A2"]
+        CIF["Cifrado de credenciales<br/>AES-256 · SEC1"]
+        PER["Persistencia"]
     end
 
-    UI --> APP
-    APP --> DOM
-    INF -. implementa .-> PP
-    R -->|"inserta PENDING"| T
-    S -->|"inserta PENDING"| T
-    T -->|"reclama tareas"| W
-    W -->|"normaliza y persiste"| DB
-    CB -->|"envuelve llamadas"| EXT["Proveedores externos"]
-    S --> C
-    C --> DB
-```
+    GW --> GV
+    GW --> NOT
+    GV --> MC
+    WK --> MC
+    WK --> PP
+    WK --> TP
 
-## Pipeline de ingesta (tabla de tareas)
+    TT -. "implementa" .-> TP
+    ADP -. "implementa" .-> PP
+    CB -->|"envuelve"| ADP
+    REC --> TT
+    SON --> TT
+    SON --> CIF
+    TT --> PER
+    CIF --> PER
+
+    classDef puerto fill:#fff3cd,stroke:#b8860b,color:#000;
+    classDef nuevo fill:#e3f2fd,stroke:#1565c0,color:#000;
+    class PP,TP puerto;
+    class WK,REC,SON,TT,CB,CIF nuevo;
+
+
+*Leyenda*
+
+| Símbolo | Significado |
+|---|---|
+| Flecha continua A → B | A usa a B. La dependencia va hacia la capa inferior o hacia un puerto del dominio |
+| Flecha punteada A ⇢ B con "implementa" | A implementa el contrato que B define (inversión de dependencias, heredada de la Iteración 1) |
+| Hexágono | Puerto definido por el dominio. ProviderPort es heredado; TareaPort es una propuesta |
+| Fondo azul | Módulo nuevo o refinado en esta iteración |
+| Etiquetas P1, P5, A2, SEC1 | Driver que sostiene el módulo |
+
+*Qué cambió respecto de la Iteración 1*
+
+- El módulo "Ingesta" de la capa de Aplicación se concreta en *Workers de ingesta*.
+- La "Cola de ingesta" de la capa de Infraestructura se reemplaza por la *tabla de tareas* (Alt-A3), con su repositorio.
+- Se agregan el circuit breaker, el cifrado y los dos receptores (webhooks y sondeo).
+- TareaPort es una propuesta: sin él, los workers (Aplicación) tendrían que depender de la infraestructura y se rompería la regla de dependencias estricta. Se puede descartar si se prefiere otra solución.
+- Se omiten los módulos que no cambian (Archivado, Viaje, Reserva, Whitelists).
+
+---
+
+### Vista 2 · Componentes y conectores: pipeline de ingesta y resiliencia en ejecución
+
+mermaid
+---
+title: Vista de componentes y conectores (runtime) · Trotamundos · Iteración 2
+---
+flowchart LR
+    U["Navegador web / app móvil"]
+    GW["API Gateway / BFF"]
+
+    subgraph APPN["Proceso de aplicación · sin estado"]
+        SV["Servicio de viajes<br/>consulta y gestión manual"]
+        REC["Receptor de webhooks"]
+        SON["Sondeo periódico<br/>de buzones"]
+        W["Pool de workers locales<br/>hilos en segundo plano"]
+        CIF["Módulo de cifrado<br/>AES-256"]
+        subgraph ADG["Integración con proveedores"]
+            CB["Circuit breaker<br/>en memoria"]
+            AP["Adaptador de proveedor<br/>implementa ProviderPort"]
+        end
+    end
+
+    ENV["Variables de entorno<br/>clave maestra"]
+    DB[("Base de datos<br/>reservas, tabla de tareas,<br/>credenciales cifradas")]
+    EXT["Proveedores externos<br/>aerolíneas, hoteles, etc."]
+    MB["Buzones de correo"]
+
+    U -->|"HTTPS"| GW
+    GW -->|"solicitud / respuesta"| SV
+    SV -->|"lectura y escritura"| DB
+
+    EXT -->|"webhook"| REC
+    REC ==>|"registra tarea PENDING"| DB
+    SON -->|"escanea"| MB
+    SON ==>|"registra tarea PENDING"| DB
+    SON -->|"descifra al usar"| CIF
+    CIF -->|"obtiene clave"| ENV
+
+    W <==>|"reclama PROCESSING<br/>cierra DONE / FAILED"| DB
+    W -->|"consulta de detalles"| CB
+    CB -->|"llamada con corte"| AP
+    AP -->|"solicitud / respuesta"| EXT
+    CB -. "circuito abierto:<br/>último dato conocido" .-> DB
+
+
+*Leyenda*
+
+| Conector | Significado |
+|---|---|
+| Flecha continua | Llamada síncrona (solicitud / respuesta) |
+| Flecha gruesa ==> | Intercambio asíncrono a través de la tabla de tareas: quien escribe y quien procesa no se esperan entre sí |
+| Flecha punteada | Ruta degradada: con el circuito abierto se sirve el último dato conocido desde la base local |
+| Cilindro | Almacén de datos |
+| Subgrafo | Agrupación de componentes que corren en el mismo proceso |
+
+| Componente | Responsabilidad | Driver |
+|---|---|---|
+| Receptor de webhooks | Recibir eventos de proveedores y registrarlos como tarea PENDING sin procesarlos | P1 |
+| Sondeo periódico de buzones | Escanear buzones y registrar tareas para crear reservas | P5 |
+| Pool de workers locales | Reclamar tareas, normalizar al modelo canónico, persistir y reintentar con backoff | P1, P5 |
+| Circuit breaker | Cortar el tráfico tras fallos consecutivos de un proveedor y devolver el último dato conocido | A2 |
+| Módulo de cifrado | Cifrar y descifrar credenciales; en la base solo hay texto cifrado | SEC1 |
+
+---
+
+### Vista 3 · Despliegue: dónde corre cada elemento y qué queda pendiente en multirregión
+
+mermaid
+---
+title: Vista de despliegue (asignación) · Trotamundos · Iteración 2
+---
+flowchart TB
+    DNS["DNS global con health checks<br/>failover automático"]
+    EXT["Proveedores externos<br/>y buzones de correo"]
+
+    subgraph REA["Región A · activa"]
+        LBA["Balanceador regional"]
+        subgraph A1Z["Zona de disponibilidad 1"]
+            NA1["Nodo de aplicación<br/>API, receptor, sondeo, workers,<br/>circuit breakers y cifrado<br/>clave maestra en variables de entorno"]
+            DBA[("Base de datos primaria<br/>reservas, tabla de tareas,<br/>credenciales cifradas")]
+        end
+        subgraph A2Z["Zona de disponibilidad 2"]
+            NA2["Nodo de aplicación<br/>mismo contenido, sin estado"]
+            DBA2[("Réplica de lectura")]
+        end
+    end
+
+    subgraph REB["Región B · pendiente de definir"]
+        LBB["Balanceador regional"]
+        NB1["Nodo de aplicación<br/>mismo contenido, sin estado"]
+        DBB[("Réplica entre regiones")]
+    end
+
+    EXT -->|"webhooks"| DNS
+    DNS --> LBA
+    DNS -. "failover" .-> LBB
+    LBA --> NA1
+    LBA --> NA2
+    NA1 -->|"escritura y reclamo de tareas"| DBA
+    NA2 -->|"escritura y reclamo de tareas"| DBA
+    NA2 -->|"lecturas"| DBA2
+    DBA ==>|"replicación síncrona"| DBA2
+    DBA ==>|"replicación entre regiones"| DBB
+    LBB --> NB1
+    NB1 -.->|"tras promoción de la réplica"| DBB
+    NA1 <-->|"llamadas salientes"| EXT
+    NA2 <-->|"llamadas salientes"| EXT
+    NB1 -. "llamadas salientes" .-> EXT
+
+
+*Leyenda*
+
+| Símbolo | Significado |
+|---|---|
+| Subgrafo "Región" | Unidad de falla total (A1) |
+| Subgrafo "Zona de disponibilidad" | Unidad de falla parcial |
+| Flecha continua | Tráfico de solicitudes y de datos |
+| Flecha gruesa ==> | Replicación de datos |
+| Flecha punteada | Camino que solo se activa en failover o que todavía no está definido |
+| Cilindro | Nodo de almacenamiento |
+
+*Qué cambia respecto de la Iteración 1*
+
+- No hay cola de ingesta por región: la cola vive en la base primaria como tabla de tareas.
+- Los workers, el receptor, el sondeo, el circuit breaker y el cifrado corren dentro de cada nodo de aplicación; no se agregan nodos ni infraestructura externa.
+- La clave maestra se inyecta por variables de entorno en cada nodo
+
+### Pipeline de ingesta (tabla de tareas)
 
 ```mermaid
 flowchart LR
@@ -150,7 +314,7 @@ flowchart LR
     class T,P meta;
 ```
 
-## Estados posibles de una tarea
+### Estados posibles de una tarea
 
 ```mermaid
 stateDiagram-v2
@@ -164,7 +328,7 @@ stateDiagram-v2
 
 > Nota: la transición FAILED → PENDING representa los reintentos con backoff mencionados en la Decisión A; el texto de la iteración no define un límite de reintentos.
 
-## Circuit breaker
+### Circuit breaker
 
 ```mermaid
 stateDiagram-v2
@@ -205,7 +369,7 @@ sequenceDiagram
 
 > Nota: el estado "Semi-abierto" es el patrón estándar de circuit breaker; la iteración solo describe "corta temporalmente".
 
-## Protección de credenciales
+### Protección de credenciales
 
 ```mermaid
 sequenceDiagram
