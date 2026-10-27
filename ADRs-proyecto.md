@@ -475,7 +475,7 @@ Infraestructura externa para secretos y cifrado por sobre.
 * Malo, porque la complejidad es alta para el alcance del sistema.
 
 
-### ADRs Iteracion 2
+### ADRs Iteracion 3
 
 ## Registros de Decisiones Arquitectónicas (MADR)
 
