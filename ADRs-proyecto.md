@@ -880,3 +880,225 @@ Chosen option: **3**.
 
 Incidentes inyectados (proveedor lento, región caída, cola atrasada) disparan alerta en ≤ 1 min.
 
+## iteracion 5
+
+## Modificaciones a ADRs anteriores
+
+- **ADR-08:** estado *Accepted, parcialmente reemplazada por ADR-23* (cifrado, clave y rotación).
+- **ADR-16:** el orden de prioridad y los tipos de tarea se actualizan según ADR-24 y ADR-25.
+- **ADR-12:** sin cambios; sus estados se notifican por ADR-24.
+
+## Registros de Decisiones Arquitectónicas (MADR)
+
+### ADR-22 · Acceso a buzones de correo por OAuth 2.0 con scopes de solo lectura
+
+#### Context and Problem Statement
+
+La consigna exige acceso seguro y autorizado a los correos. El diseño previo guarda credenciales cifradas, lo que implica custodiar contraseñas de terceros, sin consentimiento granular ni revocación del lado del proveedor.
+
+#### Decision Drivers
+
+- SEC3: 0 contraseñas almacenadas y revocación en ≤ 1 min.
+- Mínimo privilegio, coherente con la obtención en dos fases (ADR-14).
+- Interoperar con varios proveedores de correo sin acoplar el dominio.
+
+#### Considered Options
+
+1. Contraseñas IMAP o de aplicación cifradas (ADR-08 original).
+2. OAuth 2.0 Authorization Code con PKCE, scopes de solo lectura, refresh token cifrado y access token efímero.
+3. Reenvío de correos a una casilla de Trotamundos configurado por el usuario.
+
+#### Decision Outcome
+
+Chosen option: **2**. La opción 1 obliga a custodiar secretos reutilizables. La opción 3 elimina el acceso al buzón pero no permite sondear ni leer correos previos, que la consigna pide; puede sumarse como complemento futuro.
+
+- **Good:** no se guardan contraseñas; el consentimiento es explícito y revocable también desde el proveedor; el acceso queda limitado a lectura.
+- **Bad:** dependencia de procesos de verificación de los proveedores; flujos de reautorización y un adaptador por proveedor (`MailboxAuthPort`).
+
+#### Confirmation
+
+Escaneo de la base sin contraseñas, prueba de revocación (≤ 1 min), prueba de token vencido (`NEEDS_REAUTH` y notificación).
+
+---
+
+### ADR-23 · Cifrado AES-256-GCM con claves versionadas y rotación en segundo plano
+
+#### Context and Problem Statement
+
+El ADR-08 deja la clave en variables de entorno, sin rotación y con disponibilidad por región sin resolver. La Iteración 4 ya incorporó un gestor de secretos (ADR-17), por lo que el argumento de no sumar infraestructura dejó de aplicar.
+
+#### Decision Drivers
+
+- Rotar claves sin interrupción y sin pérdida de datos.
+- Disponibilidad de las claves en cada región (ADR-15).
+- Cifrado autenticado.
+
+#### Considered Options
+
+1. Mantener la clave única en variables de entorno.
+2. Claves versionadas en el gestor de secretos, AES-256-GCM, `key_version` por registro y re-cifrado en segundo plano.
+3. Envelope encryption con KMS y una clave de datos por registro.
+
+#### Decision Outcome
+
+Chosen option: **2**. La opción 3 se anota como evolución si crecen los requisitos de cumplimiento.
+
+- **Good:** rotación sin downtime; ante compromiso se rota y se re-cifra; GCM detecta alteraciones.
+- **Bad:** las claves deben replicarse a todas las regiones antes de activarse; la tarea `REENCRYPT` consume la tabla de tareas (prioridad más baja).
+
+#### Confirmation
+
+Rotación de prueba con carga activa: 0 errores de descifrado y 100 % de filas en la versión nueva.
+
+---
+
+### ADR-24 · Notificaciones mediante outbox transaccional sobre la tabla de tareas
+
+#### Context and Problem Statement
+
+RF-07 pide notificar cambios derivados de RF-01. Notificar desde el worker de ingesta puede avisar de un cambio que luego no se confirma, duplicar avisos ante reintentos y bloquear la ingesta si el canal de push falla.
+
+#### Decision Drivers
+
+- N1: ≤ 60 s y 0 duplicados.
+- Aislar las fallas de los canales de la ingesta.
+- Reutilizar la infraestructura existente (ADR-16).
+
+#### Considered Options
+
+1. Envío síncrono desde el worker de ingesta.
+2. Sondeo periódico desde el cliente, sin notificación activa.
+3. Tarea `NOTIFY` insertada en la misma transacción del cambio, con idempotencia, puerto de canales con breaker y fallback a correo.
+
+#### Decision Outcome
+
+Chosen option: **3**. La opción 1 acopla ingesta y notificación; la opción 2 no cumple con avisar al usuario.
+
+- **Good:** no hay avisos de cambios no confirmados; los reintentos no duplican; la caída de un canal no frena la ingesta; el idioma sale de ADR-20.
+- **Bad:** más carga sobre la tabla de tareas; hay que mantener preferencias y tokens de dispositivo.
+
+#### Confirmation
+
+Prueba de carga y fault injection en el canal de push: p95 ≤ 60 s y 0 duplicados.
+
+---
+
+### ADR-25 · Archivado incremental con estado explícito y sincronización delta
+
+#### Context and Problem Statement
+
+RF-05 exige archivar o eliminar automáticamente los viajes completados. La app móvil (ADR-11) y la analítica (ADR-17) necesitan conocer ese cambio de estado, y el sistema es global, sin ventana común de poco tráfico.
+
+#### Decision Drivers
+
+- Panel limpio y rápido (P2, P3).
+- Propagar el cambio por la sincronización delta.
+- No interferir con ediciones concurrentes (ADR-09).
+- Conservar datos para analítica.
+
+#### Considered Options
+
+1. Filtrado dinámico por fecha en cada consulta.
+2. Borrado físico al terminar el viaje.
+3. Barrido incremental que cambia `status` a `ARCHIVED` en lotes, con `version` y `change_seq`, índices parciales y `archive_pinned`.
+
+#### Decision Outcome
+
+Chosen option: **3**. La opción 1 no deja un estado que la app móvil y la analítica puedan sincronizar ni consultar, y repite la condición en cada lectura. La opción 2 destruye datos que la analítica necesita.
+
+- **Good:** el panel lee solo activos con índice parcial; la app recibe `ARCHIVED` como cualquier cambio; el control optimista evita pisadas; el usuario puede desarchivar.
+- **Bad:** un viaje queda visible hasta gracia + 15 min; el barrido agrega una tarea recurrente; la retención de históricos queda pendiente.
+
+#### Confirmation
+
+Dataset sintético grande con ediciones concurrentes: archivado ≤ gracia + 15 min, esperas p99 < 100 ms y llegada del cambio a un cliente móvil de prueba.
+
+---
+
+### ADR-26 · Tarjeta social sanitizada por lista blanca, convive con itinerarios compartidos con destinatario designado
+
+#### Context and Problem Statement
+
+La consigna pide interoperar con redes sociales para compartir itinerarios y, a la vez, que solo personas designadas los vean. El ADR-10 descartó el enlace público con identificador anónimo; compartir en redes exige una URL pública que los crawlers puedan leer.
+
+#### Decision Drivers
+
+- SOC1: tarjeta en ≤ 1,5 s y 0 campos fuera de la lista blanca.
+- SEC2: el itinerario completo solo para designados.
+- Privacidad por defecto: destino y fechas son datos sensibles.
+
+#### Considered Options
+
+1. Enlace público a la vista completa del viaje.
+2. SDKs de compartir de cada red social.
+3. Tarjeta `SOCIAL_CARD` en `shared_links`: opt-in, token hasheado, expiración, revocación, snapshot construido por lista blanca, endpoint solo de metadatos con `noindex` y caché pública corta con purga.
+
+#### Decision Outcome
+
+Chosen option: **3**. La opción 1 contradice ADR-10; la opción 2 acopla el sistema a cada red y a sus rastreadores.
+
+- **Good:** la red recibe una vista previa mínima y nunca el itinerario; lectura sin joins; el usuario controla qué se muestra y por cuánto tiempo.
+- **Bad:** las plataformas guardan su propia copia de la vista previa, por lo que la revocación solo se garantiza en nuestro borde (≤ 1 min); el snapshot puede quedar desactualizado si cambia el viaje.
+
+#### Confirmation
+
+Prueba de propiedades sobre la serialización (sin nombres, PNR, emails ni asientos), carga del endpoint (p95 ≤ 1,5 s), validadores de OpenGraph y prueba de purga al revocar.
+
+---
+
+### ADR-27 · Requerimientos avanzados fuera del prototipo, con puntos de extensión
+
+
+#### Context and Problem Statement
+
+La consigna pide elegir al menos un módulo avanzado (recomendador o chatbot). Por ahora no se implementan, pero el diseño no debe impedirlos.
+
+#### Decision Drivers
+
+- Acotar el alcance del prototipo.
+- No cerrar la evolución futura (evolucionabilidad).
+
+#### Considered Options
+
+1. Elegir e incorporar el recomendador (Opción A).
+2. Elegir e incorporar el chatbot (Opción B).
+3. Diferir ambos, documentando los puntos de extensión.
+
+#### Decision Outcome
+
+Proposed: **3**, a confirmar por el equipo, que deberá elegir A o B para la entrega que lo requiera. Puntos de extensión: el chatbot reutilizaría `TripQueryUseCase`, `AgencySupportUseCase` y `AgencyServicePort` (ADR-12) para escalar casos complejos, y `NotificationChannelPort` (ADR-24); el recomendador consumiría la réplica analítica (ADR-17) y registraría las interacciones del usuario como eventos.
+
+- **Good:** no se agrega alcance al prototipo; la arquitectura ya tiene los puertos necesarios.
+- **Bad:** queda una decisión pendiente.
+
+#### Confirmation
+
+Revisión del equipo antes de la entrega que incluya el módulo avanzado.
+
+---
+
+## Consolidación y trazabilidad
+
+| Requerimiento funcional | ADRs |
+|---|---|
+| RF-01 Integración con terceros | 02, 06, 07, 16, 18 |
+| RF-02 Procesamiento de correo | 06, 14, 16, 22, 23 |
+| RF-03 Panel de viajes | 09, 11, 13 |
+| RF-04 Gestión manual | 13 |
+| RF-05 Ciclo de vida del viaje | 25 |
+| RF-06 Resolución de problemas con la agencia | 05, 12, 24 |
+| RF-07 Notificación de cambios | 24 |
+| RF-08 Filtros y whitelists | 14 |
+| RF-09 Compartir itinerarios | 10, 26 |
+| RF-10 Analítica de datos | 17 |
+
+| Atributo de calidad (consigna) | ADRs |
+|---|---|
+| Rendimiento y latencia | 06, 09, 11, 25 |
+| Disponibilidad | 03, 15, 19 |
+| Escalabilidad | 04, 09, 16 |
+| Interoperabilidad | 02, 18, 22, 26 |
+| Seguridad y privacidad | 08 (parcial), 10, 14, 17, 22, 23, 26 |
+| Evolucionabilidad y mantenibilidad | 01, 02, 18, 21, 27 |
+| Usabilidad e internacionalización | 11, 20, 24 |
+
