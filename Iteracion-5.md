@@ -1,4 +1,4 @@
-# Trotamundos · Iteración 5 (ADD) - Versión Corregida (Sin Chatbot)
+# Trotamundos · Iteración 5 (ADD)
 
 ## Paso 1 · Confirmar información de requerimientos
 
