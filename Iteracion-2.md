@@ -251,8 +251,8 @@ Las interfaces también son una propuesta mía, a partir de los estados y roles 
 
 Pendientes de la iteración:
 
-- Resolver RF-08 y RF-07 (observaciones 1 y 2).
-- Definir qué pasa con la tabla de tareas y el circuit breaker en multirregión, y la rotación de la clave maestra (observación 5).
+- Resolver RF-08 y RF-07.
+- Definir qué pasa con la tabla de tareas y el circuit breaker en multirregión, y la rotación de la clave maestra.
 - RF-03 se optimiza en la Iteración 3 (columna JSON resumen).
 
 # ADRs · Trotamundos · Iteración 2
