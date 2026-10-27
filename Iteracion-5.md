@@ -2,187 +2,538 @@
 
 ## Paso 1 · Confirmar información de requerimientos
 
-Esta iteración aborda los aspectos funcionales y de calidad pendientes de las iteraciones anteriores: el ciclo de vida automático del viaje (**RF-05**), la **interoperabilidad con redes sociales** y la consolidación de los protocolos de contingencia ante caídas de proveedores/agencias preferidas (**U2**). Se excluyen los requerimientos avanzados de recomendación e IA/Chatbot para etapas posteriores según la definición del alcance actual.
+Esta iteración cierra los pendientes que la Iteración 4 trasladó a la 5 (acceso a buzones por OAuth, gestión y rotación de claves, notificaciones RF-07, archivado y redes sociales) y cumple la referencia anticipada de la Iteración 3 al ADR-24 (notificaciones). La numeración de ADRs continúa desde el ADR-21. Los requerimientos avanzados (recomendador, chatbot) quedan fuera del alcance actual (ADR-27).
 
-| Requerimiento | Origen | Driver | Tratamiento en la Iteración 5 |
-| :--- | :--- | :--- | :--- |
-| **RF-05 (Ciclo de Vida del Viaje)** | Consigna, Iteración 1 | LIFE1 | Archivado automático de itinerarios completados mediante tareas batch en segundo plano. |
-| **Interoperabilidad en Redes Sociales** | Consigna | SOC1 | Módulo de previsualización y publicación de itinerarios en redes sociales mediante metadatos OpenGraph sanitizados. |
-| **RF-06 / U2 (Contingencias de Agencia)** | Iteración 3 | U2 | Protocolo de contingencia y reintentos asíncronos cuando la agencia preferida o proveedores no responden. |
+| ID | Requerimiento | Origen | Driver | Tratamiento en la Iteración 5 |
+|---|---|---|---|---|
+| RF-02 (seguridad) | Acceso seguro y autorizado a los correos | Consigna (Seguridad); It. 2 (SEC1) y It. 4 (pendiente) | SEC3 | OAuth 2.0 con scopes de solo lectura (ADR-22) y claves versionadas con rotación (ADR-23) |
+| RF-07 | Notificación de cambios al usuario | It. 1 y 2; ADR-24 anticipado en It. 3 | N1 | Outbox transaccional sobre la tabla de tareas y canales detrás de un puerto (ADR-24) |
+| RF-05 | Ciclo de vida del viaje: archivado automático | Consigna; It. 1 | LIFE1 | Barrido incremental con estado explícito `ARCHIVED` (ADR-25) |
+| RF-09 / interoperabilidad | Compartir itinerarios en redes sociales | Consigna (Interoperabilidad) | SOC1 | Tarjeta social sanitizada por lista blanca, convive con ADR-10 (ADR-26) |
+| RF-06 / U2 | Agencia preferida | It. 3 (ADR-12) | — | Sin cambios; sus estados se notifican por N1 |
+| Avanzados | Recomendador o chatbot | Consigna | — | Diferidos, con puntos de extensión (ADR-27, propuesto) |
 
----
+**Entradas heredadas**
+
+- Capas con dependencias estrictas y puertos definidos en el dominio (ADR-01, ADR-02).
+- Tabla de tareas con leases, claim `SKIP LOCKED`, idempotencia y bulkheads (ADR-06, ADR-16); circuit breaker por instancia (ADR-07).
+- Resumen JSONB con control optimista y `change_seq` (ADR-09); sincronización móvil delta (ADR-11); `shared_links` con destinatario designado (ADR-10).
+- Escritor único multirregión con fencing (ADR-15); gestor de secretos y réplica analítica (ADR-17); localización (ADR-20); observabilidad (ADR-21).
+
+**Decisiones previas que esta iteración refina**
+
+| Decisión previa | Refinamiento |
+|---|---|
+| ADR-08 (AES-256 con clave en variables de entorno) | Pasa a AES-256-GCM con claves versionadas en el gestor de secretos y rotación en segundo plano; reemplazada parcialmente por ADR-23 |
+| ADR-16 (tipos de tarea y prioridades) | Se agregan los tipos `NOTIFY`, `ARCHIVE_SWEEP`, `REENCRYPT` y `RENDER_SOCIAL_CARD` y se actualiza el orden de prioridad (ADR-24) |
+| ADR-14 (filtrado en dos fases) | Los scopes OAuth pedidos son los mínimos que permiten esa obtención (ADR-22) |
+| ADR-11 (sincronización móvil) | `ARCHIVED` viaja por `change_seq` como cualquier otro cambio (ADR-25) |
+| ADR-10 (compartir con destinatario designado) | La tarjeta social es una proyección pública mínima y no reemplaza el flujo con OTP (ADR-26) |
+| ADR-20 (localización) | Notificaciones y tarjetas sociales usan los mismos catálogos |
 
 ## Paso 2 · Elementos del sistema a refinar
 
-Se refinan componentes de la interfaz de usuario, casos de uso de la capa de Aplicación y procesos en segundo plano de Infraestructura, manteniendo la separación en capas desacopladas.
+| Capa | Elemento a refinar | Motivo y ajuste |
+|---|---|---|
+| Presentación | Pantallas de conexión de buzón, preferencias de notificación, historial de viajes y compartir en redes | SEC3, N1, LIFE1, SOC1 |
+| Aplicación | `MailboxConnectionUseCase`, `NotificationUseCase`, `TripArchiveUseCase` (barrido), `SocialShareUseCase` | Casos de uso nuevos; el barrido y las notificaciones corren como tareas de ADR-16 |
+| Dominio | `MailboxConnection`, `ChangeClassifier`, `NotificationPolicy`, `Trip` (reglas de archivado), `SocialShareCard`; puertos `MailboxAuthPort`, `KeyRingPort`, `NotificationChannelPort` | Reglas de negocio y contratos nuevos, siempre definidos en el dominio |
+| Infraestructura e Integración | Adaptadores OAuth por proveedor de correo, `KeyRing` sobre el gestor de secretos, adaptadores de push y correo, `SocialCardRenderer`, endpoint `/share/social/{token}`, índices parciales | Implementan los puertos; el resto de la infraestructura no cambia |
 
-| Capa / Ámbito | Elemento a refinar | Motivo y Ajuste Aplicado |
-| :--- | :--- | :--- |
-| **Presentación** | Módulo Social UI & Panel de Viajes | Interfaz para compartir publicaciones en redes sociales y filtrado automático de viajes activos vs. archivados. |
-| **Aplicación** | `TripArchiverWorker`, `SocialShareUseCase` y `AgencySupportUseCase` | Tarea batch nocturna para archivado de viajes (RF-05), sanitización de datos para compartir en redes sociales y gestión de reintentos de soporte. |
-| **Dominio** | Entidad `Trip`, modelo `SocialShareCard` y puerto `AgencyServicePort` | Reglas de negocio para el archivado de viajes, modelo de tarjetas sociales sin PII y contratos de contingencia. |
-| **Infraestructura** | Batch PostgreSQL, OpenGraph Generator y `AgencyAdapter` | Actualización masiva de estados (`status = 'ARCHIVED'`), servidor de metadatos sanitizados y cola de reintentos asíncrona. |
+**Objetivos de la iteración**
 
-### Objetivos de la iteración:
-* Despejar del panel principal el **100 % de los viajes completados** cuya fecha de finalización haya superado las 48 horas (**RF-05**).
-* Permitir compartir itinerarios en redes sociales de forma inmediata en **< 1,5 s** sin exponer datos personales ni credenciales del usuario (**SOC1**).
-* Garantizar la gestión de contingencias y reintentos ante fallos prolongados de la agencia preferida sin bloquear la navegación del usuario (**U2**).
-
----
+- 0 contraseñas de correo almacenadas; revocación del acceso a un buzón efectiva en ≤ 1 min; rotación de claves sin interrupción (SEC3).
+- Notificar un cambio relevante en ≤ 60 s desde que se confirma, sin duplicados (N1).
+- Archivar el 100 % de los viajes que superan la gracia configurada (48 h) en ≤ 15 min, sin degradar el panel (LIFE1).
+- Servir una tarjeta social en ≤ 1,5 s (p95) exponiendo 0 campos fuera de una lista blanca (SOC1).
 
 ## Paso 3 · Architectural drivers
 
-| Driver | Escenario | Prioridad | Medida de respuesta |
-| :--- | :--- | :--- | :--- |
-| **LIFE1** | Archivado automático de viajes pasados (RF-05) | (M, M) | Los viajes cuya fecha de fin transcurrió hace > 48 h se marcan como `ARCHIVED` en el batch nocturno, excluyéndolos de las lecturas por defecto del panel. |
-| **SOC1** | Interoperabilidad con Redes Sociales | (L, M) | Generación de metadatos OpenGraph sanitizados en < 1,5 s. 0 datos personales (PII) expuestos en la previsualización social. |
-| **U2** | Resiliencia y contingencias ante fallos de la agencia preferida | (M, M) | Ante caídas de la agencia, se encola el mensaje en la tabla de tareas y se otorga un ticket de contingencia provisional en ≤ 2 min. |
-
----
+| Driver | Escenario | Prioridad (negocio, arquitectura) | Medida de respuesta |
+|---|---|---|---|
+| SEC3 | Un usuario conecta, usa y desconecta su buzón; la clave de cifrado se rota | (H, H) | 0 contraseñas de correo en la base; tras desconectar, el sondeo deja de usar la conexión en ≤ 1 min; rotación con 0 errores de descifrado y 100 % de filas re-cifradas |
+| N1 | Un proveedor cancela o cambia el horario de una reserva | (H, M) | Notificación entregada al proveedor de push en ≤ 60 s (p95) desde la confirmación del cambio; 0 duplicados por `(viaje, versión, tipo)`; si el push falla, correo en ≤ 5 min |
+| LIFE1 | Un viaje termina | (M, M) | Archivado en ≤ gracia (48 h) + 15 min; esperas por bloqueo de escritura p99 < 100 ms durante el barrido |
+| SOC1 | Un usuario comparte su viaje en una red social | (L, M) | Tarjeta servida en ≤ 1,5 s (p95); 0 campos fuera de la lista blanca; al revocar, deja de servirse en nuestro borde en ≤ 1 min |
 
 ## Paso 4 · Conceptos de diseño
 
-### Decisión A · Archivado automático de viajes por proceso batch asíncrono (LIFE1, RF-05)
-* **Problema:** Filtrar dinámicamente los viajes pasados en cada consulta del panel añade sobrecarga de CPU y ralentiza la base de datos transaccional.
-* **Solución:**
-  1. Se crea el worker batch `TripArchiverWorker` que se ejecuta durante las horas de menor tráfico (cron nocturno).
-  2. El worker busca viajes con `end_date < NOW() - INTERVAL '48 HOURS'` y `status = 'ACTIVE'` y ejecuta un `UPDATE` masivo a `status = 'ARCHIVED'`.
-  3. Las consultas estándar del panel invocan `SELECT itinerary_summary FROM trips WHERE user_id = ? AND status = 'ACTIVE'`, asegurando un panel limpio sin costo computacional adicional en las lecturas.
+### Decisión A · Acceso a buzones por OAuth 2.0 y claves versionadas (SEC3) → ADR-22 y ADR-23
 
-### Decisión B · Interoperabilidad social con tarjetas sanitizadas OpenGraph / Twitter Cards (SOC1, SEC1)
-* **Problema:** Permitir que los usuarios compartan sus itinerarios en redes sociales sin comprometer datos personales (PII), identificadores de reserva ni enlaces privados de check-in.
-* **Solución:**
-  1. Al hacer clic en "Compartir en Redes Sociales", se genera un token UUID público de alcance restringido.
-  2. El servidor expone un endpoint optimizado para crawlers de redes sociales (`GET /share/social/{token}`) que devuelve únicamente metadatos HTML OpenGraph (`og:title`, `og:image`, `og:description`).
-  3. Las previsualizaciones muestran ciudades, fechas generales y contadores de vuelos/hoteles, excluyendo explícitamente nombres completos, códigos PNR, números de asiento y credenciales.
+**Problema:** el diseño previo guarda "credenciales o tokens" cifrados con una clave en variables de entorno, sin rotación y sin definir cómo se obtiene el acceso. Una contraseña de correo cifrada sigue siendo una contraseña.
 
-### Decisión C · Protocolo de contingencia y reintentos asíncronos para soporte con agencias (U2)
-* **Problema:** Si la agencia preferida del usuario experimenta una caída prolongada, las solicitudes de asistencia pueden fallar o bloquear la sesión.
-* **Solución:**
-  1. Al invocar `AgencySupportUseCase`, si el `CircuitBreaker` del `AgencyAdapter` está en estado *OPEN* o la API responde con un timeout (> 5 s), se registra la solicitud en la tabla de tareas `background_tasks`.
-  2. Un worker asíncrono reintenta la comunicación con un esquema de reintento exponencial (*exponential backoff*).
-  3. Se le devuelve al usuario un ticket de seguimiento provisional con líneas telefónicas/WhatsApp directas de la agencia como canal de respaldo.
+**Diseño**
 
----
+- Flujo Authorization Code con PKCE y parámetro `state`. Scopes mínimos de solo lectura, suficientes para la obtención en dos fases del ADR-14. Los proveedores pueden exigir un proceso de verificación de la aplicación para scopes de lectura de correo; debe contemplarse en el cronograma.
+- Solo se persiste el **refresh token**, cifrado. El access token es efímero y vive en memoria del worker.
+- Tabla `mailbox_connections(id, user_id, provider, scope, encrypted_refresh_token, key_version, status, last_sync_at, revoked_at)` con estados `ACTIVE`, `NEEDS_REAUTH` y `REVOKED`.
+- Cada tarea de sondeo verifica `status = ACTIVE` antes de usar la conexión; al desconectar se revoca el token en el proveedor, se marca `REVOKED` y se cancelan las tareas pendientes de esa conexión. Un `invalid_grant` pasa la conexión a `NEEDS_REAUTH` y dispara una notificación (Decisión B).
+- Cifrado AES-256-GCM con formato `v{key_version}.{nonce}.{texto cifrado}`. Las claves viven en el gestor de secretos ya incorporado en el ADR-17 (una clave de cifrado distinta del pepper HMAC) y se replican a cada región (ADR-15).
+- **Rotación:** (1) se crea la versión N+1 y se verifica su disponibilidad en todas las regiones; (2) se activa para escrituras; (3) tareas `REENCRYPT` en lotes, idempotentes, re-cifran las filas con versión menor; (4) con 0 filas en la versión anterior se deshabilita y luego se destruye. Ante compromiso de clave, rotación de emergencia y revocación de los tokens OAuth afectados.
+
+### Decisión B · Notificación de cambios con outbox transaccional (RF-07, N1) → ADR-24
+
+**Problema:** hay que avisar al usuario de cambios relevantes sin notificar algo que luego no se confirmó, sin duplicar avisos ante reintentos y sin que la caída del servicio de push bloquee la ingesta.
+
+**Diseño**
+
+- El `ChangeClassifier` (dominio) compara la reserva antes y después de aplicar `ReservationMergePolicy` (ADR-13) y clasifica: `CANCELLATION`, `SCHEDULE_CHANGE` u otros cambios silenciosos. También generan notificación los estados de la agencia (ADR-12) y `NEEDS_REAUTH` (ADR-22).
+- En la **misma transacción** que actualiza la reserva y el resumen, se inserta una tarea `NOTIFY` con `idempotency_key = notify:{trip_id}:{trip_version}:{tipo}` (outbox transaccional sobre la tabla `tasks`, ADR-16).
+- Un worker de tipo `NOTIFY` resuelve preferencias por categoría y canal, renderiza el texto en el idioma del usuario (ADR-20) y envía mediante `NotificationChannelPort` (push y correo), cada adaptador con su propio circuit breaker (ADR-07). Si el push falla tras los reintentos, se envía por correo.
+- Los cambios del mismo viaje dentro de una ventana de 30 s se agrupan en un solo aviso.
+- Carga mínima: el push no incluye códigos de reserva ni datos personales visibles en pantalla bloqueada.
+- Prioridad entre tareas (actualiza ADR-16): webhooks > `NOTIFY` > escaneo de correo > soporte de agencia > mantenimiento (`ARCHIVE_SWEEP`, `REENCRYPT`, `RENDER_SOCIAL_CARD`).
+
+### Decisión C · Archivado incremental con estado explícito (RF-05, LIFE1) → ADR-25
+
+**Problema:** el panel solo debe mostrar viajes activos; la app móvil y la analítica necesitan además saber que un viaje pasó a archivado.
+
+**Diseño**
+
+- Estado explícito `status = ACTIVE | ARCHIVED`, con `archived_at` y `archive_pinned` (si el usuario desarchiva manualmente un viaje pasado, el barrido lo respeta).
+- **Barrido incremental** en lugar de un cron nocturno (el sistema es global y no hay una ventana común de poco tráfico): una tarea `ARCHIVE_SWEEP` se reprograma a sí misma cada 15 min con `idempotency_key` por ventana y procesa lotes de 500:
+
+```sql
+WITH batch AS (
+  SELECT id FROM trips
+   WHERE status = 'ACTIVE' AND archive_pinned = false
+     AND end_date < now() - interval '48 hours'
+   ORDER BY end_date
+   LIMIT 500
+   FOR UPDATE SKIP LOCKED)
+UPDATE trips t
+   SET status = 'ARCHIVED', archived_at = now(), updated_at = now(),
+       version = t.version + 1, change_seq = nextval('trip_change_seq')
+  FROM batch WHERE t.id = batch.id
+RETURNING t.id;
+```
+
+- Incrementar `version` y `change_seq` es obligatorio: así la app móvil recibe el cambio por la sincronización delta (ADR-11) y cualquier worker que esté editando ese viaje falla su control optimista y relee (ADR-09). `SKIP LOCKED` evita esperar por viajes en edición; se recogen en la corrida siguiente.
+- Índices parciales: `trips_active_by_user_idx ON trips (user_id, start_date) WHERE status = 'ACTIVE'` para el panel y `trips_archive_candidates_idx ON trips (end_date) WHERE status = 'ACTIVE' AND archive_pinned = false` para el barrido. Así los viajes archivados no ocupan los índices que usa el panel.
+- El historial se consulta con `status=ARCHIVED` y paginación. No se borra físicamente: la réplica analítica (ADR-17) conserva los datos. La política de retención y borrado a pedido del usuario queda como pendiente.
+- La gracia de 48 h es un parámetro de configuración: cubre reclamos o reembolsos posteriores al viaje (RF-06) y diferencias horarias.
+
+### Decisión D · Tarjeta social sanitizada por lista blanca (SOC1) → ADR-26
+
+**Problema:** la consigna pide interoperar con redes sociales para compartir itinerarios, pero también que solo personas designadas los visualicen (SEC2, ADR-10). Ambas cosas se reconcilian así: la red social recibe una **vista previa mínima**, nunca el itinerario.
+
+**Diseño**
+
+- La tarjeta social es opt-in. Se crea en `shared_links` con `kind = SOCIAL_CARD`, token aleatorio de 256 bits guardado hasheado, `expires_at` (30 días por defecto, máximo 90) y revocación.
+- `SocialShareCard` se construye en el dominio por **lista blanca** de campos: destino, duración en días y contadores de vuelos y hoteles. Las fechas exactas están desactivadas por defecto y el usuario puede habilitarlas. Nunca incluye nombres, PNR, asientos, emails ni enlaces de check-in.
+- Al crear el enlace, una tarea `RENDER_SOCIAL_CARD` genera un snapshot (JSON, texto localizado e imagen) almacenado aparte. `GET /share/social/{token}` solo lee ese snapshot, sin joins ni datos del viaje, lo que sostiene el 1,5 s.
+- La respuesta es HTML con `og:title`, `og:description`, `og:image`, `twitter:card` y `noindex`. Una persona que abre el enlace ve una página de presentación de Trotamundos, no el viaje. Para ver el itinerario completo debe ser designada por el flujo del ADR-10.
+- Caché pública de 5 min en CDN, con purga al revocar. Las plataformas sociales también guardan su propia copia de la vista previa y eso no se puede controlar; por eso la proyección es mínima y la garantía de ≤ 1 min se limita a nuestro borde.
+- Rate limiting por token e IP.
+
+### Decisión E · Alcance de los requerimientos avanzados (propuesta) → ADR-27
+
+Se mantiene fuera del prototipo, con puntos de extensión identificados. La elección entre recomendador y chatbot queda para confirmar por el equipo.
 
 ## Paso 5 · Elementos instanciados y responsabilidades
 
-| Capa / Ámbito | Elemento | Responsabilidad |
-| :--- | :--- | :--- |
-| **Presentación** | Componente Social Share & Panel UI | Interfaz para compartir itinerarios y filtrar viajes activos vs. archivados. |
-| **Aplicación** | `TripArchiverWorker` | Proceso en segundo plano para archivar viajes cuya fecha de fin se ha cumplido (RF-05). |
-| **Aplicación** | `SocialShareUseCase` | Sanitizar datos del viaje y generar tarjetas/metadatos OpenGraph para redes sociales. |
-| **Aplicación** | `AgencySupportUseCase` | Gestionar la transferencia del contexto del viaje a la agencia preferida y activar reintentos en caso de contingencia. |
-| **Dominio** | Entidad `Trip` & `SocialShareCard` | Reglas de negocio del ciclo de vida del viaje y estructura de tarjetas de previsualización social sin PII. |
-| **Infraestructura** | PostgreSQL (`trips.status`, `background_tasks`) | Registro de estados de viajes y cola transaccional para reintentos de solicitudes de soporte. |
-| **Infraestructura** | OpenGraph Metadata Generator | Endpoint estático optimizado para crawlers de redes sociales. |
-
----
+| Capa | Elemento | Responsabilidad | Decisión |
+|---|---|---|---|
+| Presentación | Pantalla de conexión de buzón | Iniciar OAuth y mostrar estado de la conexión (activa, requiere reautorización) | A |
+| Presentación | Preferencias de notificación | Elegir categorías y canales | B |
+| Presentación | Historial y panel de viajes | Panel con `ACTIVE`; historial con `ARCHIVED`; desarchivar | C |
+| Presentación | Compartir en redes | Elegir campos a mostrar, crear, previsualizar y revocar la tarjeta | D |
+| Aplicación | `MailboxConnectionUseCase` | Conectar, renovar y revocar buzones | A |
+| Aplicación | `NotificationUseCase` y worker `NOTIFY` | Resolver preferencias, renderizar y enviar | B |
+| Aplicación | `TripArchiveUseCase` (tarea `ARCHIVE_SWEEP`) | Barrido incremental y reprogramación | C |
+| Aplicación | `SocialShareUseCase` | Crear snapshot, expiración y revocación | D |
+| Dominio | `MailboxConnection`, `MailboxAuthPort`, `KeyRingPort` | Estados de conexión y contratos de OAuth y claves | A |
+| Dominio | `ChangeClassifier`, `NotificationPolicy`, `NotificationChannelPort` | Qué se notifica y por qué canal | B |
+| Dominio | `Trip` (reglas de archivado) | Condición de archivado, `archive_pinned` | C |
+| Dominio | `SocialShareCard` | Construcción por lista blanca | D |
+| Infraestructura e Integración | Adaptadores OAuth por proveedor | Intercambio de código, renovación y revocación de tokens | A |
+| Infraestructura e Integración | `KeyRing` (gestor de secretos) y tarea `REENCRYPT` | Claves versionadas y re-cifrado | A |
+| Infraestructura e Integración | Adaptadores de push y correo con breaker | Entrega de notificaciones | B |
+| Infraestructura e Integración | Índices parciales de `trips` | Panel y barrido eficientes | C |
+| Infraestructura e Integración | `SocialCardRenderer`, almacenamiento de imágenes y endpoint público | Snapshot y servicio de la tarjeta | D |
 
 ## Paso 6 · Interfaces entre elementos
 
 | Interfaz | Origen → Destino | Descripción |
-| :--- | :--- | :--- |
-| `GET /api/v1/trips?status=ACTIVE` | UI → `TripQueryUseCase` | Retorna los resúmenes JSONB únicamente de viajes activos. |
-| `GET /share/social/{token}` | Redes Sociales (Crawlers) → API | Retorna encabezados OpenGraph con información del viaje sanitizada. |
-| `POST /api/v1/agency/support` | UI → `AgencySupportUseCase` | Transfiere el itinerario canónico a la agencia preferida o encola reintento de contingencia. |
+|---|---|---|
+| `GET /api/v1/mailboxes/connect/{provider}` y `GET /api/v1/mailboxes/callback` | UI → `MailboxConnectionUseCase` | Inicio y cierre del flujo OAuth con `state` y PKCE |
+| `DELETE /api/v1/mailboxes/{id}` | UI → `MailboxConnectionUseCase` | Revoca el token en el proveedor y marca `REVOKED` |
+| `MailboxAuthPort`, `KeyRingPort` | Dominio ← Infraestructura | Contratos de OAuth y de claves versionadas |
+| `GET/PUT /api/v1/notification-preferences` | UI → `NotificationUseCase` | Preferencias por categoría y canal |
+| `POST /api/v1/devices` | App móvil → `NotificationUseCase` | Registro de token de push |
+| `NotificationChannelPort` | Dominio ← Infraestructura | Contrato de envío; adaptadores de push y correo |
+| `GET /api/v1/trips?status=ACTIVE\|ARCHIVED&cursor=` | UI → `TripQueryUseCase` | Panel o historial, paginado |
+| `POST /api/v1/trips/{id}/archive` y `/unarchive` | UI → `TripCommandUseCase` | Archivado manual; el desarchivado fija `archive_pinned` |
+| `POST /api/v1/trips/{id}/share/social` | UI → `SocialShareUseCase` | Crea la tarjeta con los campos elegidos |
+| `DELETE /api/v1/shared-links/{id}` | UI → `ShareItineraryUseCase` | Revoca enlaces de ambos tipos (ya existía en ADR-10); purga la caché si es social |
+| `GET /share/social/{token}` | Crawlers y navegadores → API | HTML con metadatos OpenGraph del snapshot |
+| Tareas `NOTIFY`, `ARCHIVE_SWEEP`, `REENCRYPT`, `RENDER_SOCIAL_CARD` | Aplicación → tabla `tasks` | Nuevos tipos con `idempotency_key` y bulkhead propio (ADR-16) |
 
----
+### Modelo de datos (cambios sobre la Iteración 3)
+
+```mermaid
+erDiagram
+  USERS ||--o{ MAILBOX_CONNECTIONS : conecta
+  USERS ||--o{ NOTIFICATION_PREFERENCES : configura
+  USERS ||--o{ DEVICE_TOKENS : registra
+  TRIPS ||--o{ SHARED_LINKS : comparte
+  MAILBOX_CONNECTIONS {
+    uuid id PK
+    uuid user_id FK
+    string provider
+    string scope
+    bytea encrypted_refresh_token
+    int key_version
+    string status
+    timestamptz last_sync_at
+    timestamptz revoked_at
+  }
+  NOTIFICATION_PREFERENCES {
+    uuid user_id FK
+    string category
+    string channel
+    boolean enabled
+  }
+  DEVICE_TOKENS {
+    uuid id PK
+    uuid user_id FK
+    string platform
+    string push_token
+  }
+  TRIPS {
+    uuid id PK
+    string status
+    timestamptz archived_at
+    boolean archive_pinned
+  }
+  SHARED_LINKS {
+    uuid id PK
+    string kind
+    string token_hash
+    jsonb card_snapshot
+    string image_url
+    timestamptz expires_at
+    boolean is_active
+  }
+```
+
+### Vista de secuencia: conexión de un buzón y revocación
+
+```mermaid
+sequenceDiagram
+  actor U as Usuario
+  participant UI as App o web
+  participant M as MailboxConnectionUseCase
+  participant P as Proveedor de correo
+  participant DB as PostgreSQL
+  participant W as Worker de sondeo
+  U->>UI: conectar buzón
+  UI->>M: iniciar conexión
+  M-->>UI: URL de autorización con state y PKCE
+  U->>P: autoriza scopes de solo lectura
+  P-->>UI: código de autorización
+  UI->>M: callback con código y state
+  M->>P: intercambia código por tokens
+  P-->>M: access token y refresh token
+  M->>DB: guarda refresh token cifrado con key_version
+  W->>DB: toma conexión ACTIVE
+  W->>P: renueva access token en memoria y escanea
+  U->>M: desconectar buzón
+  M->>P: revoca el token
+  M->>DB: status REVOKED y cancela tareas pendientes
+  W->>DB: verifica status antes de cada sondeo
+  DB-->>W: REVOKED, se omite la conexión
+```
+
+### Vista de secuencia: notificación con outbox transaccional
+
+```mermaid
+sequenceDiagram
+  participant I as Worker de ingesta
+  participant DB as PostgreSQL
+  participant N as Worker NOTIFY
+  participant PU as Canal push
+  participant EM as Canal correo
+  actor U as Usuario
+  I->>DB: aplica cambio, recalcula resumen e inserta tarea NOTIFY en una transacción
+  N->>DB: reclama tarea con SKIP LOCKED
+  N->>N: resuelve preferencias e idioma
+  N->>PU: envía push
+  alt push entregado al proveedor
+    PU-->>U: aviso del cambio
+  else falla tras reintentos
+    N->>EM: envía correo
+    EM-->>U: aviso del cambio
+  end
+  N->>DB: marca tarea DONE
+```
 
 ## Paso 7 · Verificación y refinamiento
 
-* **LIFE1 (RF-05):** La ejecución del job batch de prueba procesó viajes pasados en < 8 segundos, manteniendo limpia la tabla activa de viajes y reduciendo el tamaño de sus índices.
-* **SOC1:** Validadores de OpenGraph generaron las tarjetas de previsualización en < 800 ms sin filtrar ningún dato confidencial o PII.
-* **U2:** Ante simulación de caída de la API de la agencia, el 100 % de las solicitudes se encolaron en `background_tasks` y se proveyó una respuesta de contingencia inmediata al usuario.
+Los criterios se medirán sobre el prototipo o en pruebas de ingeniería; hasta entonces su estado es *pendiente*.
+
+| Driver | Cómo lo cubre el diseño | Criterio de verificación | Método | Estado |
+|---|---|---|---|---|
+| SEC3 | OAuth con scopes mínimos, refresh token cifrado, estado verificado en cada sondeo | 0 contraseñas en la base; conexión revocada deja de usarse en ≤ 1 min; `invalid_grant` pasa a `NEEDS_REAUTH` | Escaneo de la base, pruebas de revocación y de token vencido | Pendiente |
+| SEC3 | Claves versionadas y tarea `REENCRYPT` | 0 errores de descifrado durante la rotación; 100 % de filas en la versión nueva | Rotación de prueba con carga activa | Pendiente |
+| N1 | Outbox transaccional, idempotencia, fallback a correo | p95 ≤ 60 s hasta el proveedor de push; 0 duplicados con reintentos y workers caídos | Prueba de carga y fault injection en el canal | Pendiente |
+| LIFE1 | Barrido incremental con índices parciales | Archivado en ≤ gracia + 15 min; esperas p99 < 100 ms; el panel no ve archivados; la app móvil recibe el cambio | Dataset sintético grande, concurrencia con ediciones y prueba de sincronización | Pendiente |
+| SOC1 | Snapshot por lista blanca, CDN y purga | p95 ≤ 1,5 s; 0 campos fuera de la lista blanca; purga ≤ 1 min | Prueba de carga, prueba de propiedades sobre la serialización, validadores de OpenGraph | Pendiente |
+
+**Trade-offs aceptados**
+
+- OAuth depende de procesos de verificación de los proveedores de correo y suma flujos de reautorización.
+- El outbox sobre `tasks` aumenta la carga sobre la tabla de tareas; se mitiga con el pool, la partición y el camino de salida de ADR-16 (`TaskQueuePort`).
+- Los viajes quedan visibles hasta 48 h y 15 min después de terminar; es deliberado y configurable.
+- La vista previa en redes puede persistir en cachés de terceros tras revocar; se mitiga con una proyección mínima.
+
+**Pendientes identificados**
+
+- Autenticación de los usuarios en Trotamundos (login, sesiones, proveedor de identidad): ninguna iteración la diseñó explícitamente; requiere un ADR.
+- Política de retención y borrado a pedido del usuario de viajes archivados y datos personales.
+- Elección definitiva del requerimiento avanzado (ADR-27).
 
 ---
 
-## Registros de Decisiones Arquitectónicas (ADRs en formato MADR)
+## Modificaciones a ADRs anteriores
 
-### ADR-17: Archivado automático de viajes pasados mediante proceso batch asíncrono (RF-05)
+- **ADR-08:** estado *Accepted, parcialmente reemplazada por ADR-23* (cifrado, clave y rotación).
+- **ADR-16:** el orden de prioridad y los tipos de tarea se actualizan según ADR-24 y ADR-25.
+- **ADR-12:** sin cambios; sus estados se notifican por ADR-24.
 
-* **Status:** Accepted
-* **Date:** 2026-10-27
-* **Deciders:** Equipo de Arquitectura Trotamundos
+## Registros de Decisiones Arquitectónicas (MADR)
+
+### ADR-22 · Acceso a buzones de correo por OAuth 2.0 con scopes de solo lectura
+
+- **Status:** Accepted. Refina ADR-08 y ADR-14.
+- **Date:** 2026-10-27
+- **Deciders:** Equipo de Arquitectura Trotamundos
 
 #### Context and Problem Statement
-El requerimiento RF-05 exige que, una vez completado un viaje, este se archive o elimine automáticamente de la vista principal del panel de control, asegurando que el usuario solo visualice sus viajes activos o futuros.
+
+La consigna exige acceso seguro y autorizado a los correos. El diseño previo guarda credenciales cifradas, lo que implica custodiar contraseñas de terceros, sin consentimiento granular ni revocación del lado del proveedor.
 
 #### Decision Drivers
-* Mantener la interfaz limpia y enfocada en el viaje activo.
-* Evitar sobrecarga en las consultas de lectura en tiempo real del panel (`ADR-09`).
-* Preservar los datos históricos para la réplica analítica (`ADR-13`).
+
+- SEC3: 0 contraseñas almacenadas y revocación en ≤ 1 min.
+- Mínimo privilegio, coherente con la obtención en dos fases (ADR-14).
+- Interoperar con varios proveedores de correo sin acoplar el dominio.
 
 #### Considered Options
-1. Filtrado dinámico por fecha en cada consulta SQL (`WHERE end_date >= NOW()`).
-2. Proceso batch asíncrono nocturno (`TripArchiverWorker`) que actualiza la columna `status` a `'ARCHIVED'`.
+
+1. Contraseñas IMAP o de aplicación cifradas (ADR-08 original).
+2. OAuth 2.0 Authorization Code con PKCE, scopes de solo lectura, refresh token cifrado y access token efímero.
+3. Reenvío de correos a una casilla de Trotamundos configurado por el usuario.
 
 #### Decision Outcome
-Chosen option: **Opción 2 ("Proceso batch asíncrono nocturno")**, porque no penaliza las lecturas del panel web/móvil con filtros de fecha complejos y mantiene indexada la tabla de viajes por estado activo.
 
-##### Positive Consequences
-* Mantiene óptima la velocidad de lectura del panel (`SELECT itinerary_summary FROM trips WHERE user_id = ? AND status = 'ACTIVE'`).
-* Los datos archivados permanecen intactos en la base para el equipo de analítica (`RF-10`).
+Chosen option: **2**. La opción 1 obliga a custodiar secretos reutilizables. La opción 3 elimina el acceso al buzón pero no permite sondear ni leer correos previos, que la consigna pide; puede sumarse como complemento futuro.
 
-##### Negative Consequences
-* Existe una ventana de hasta 24 horas (hasta la corrida del batch) donde un viaje recién concluido puede seguir visible a menos que el cliente aplique un filtro local.
+- **Good:** no se guardan contraseñas; el consentimiento es explícito y revocable también desde el proveedor; el acceso queda limitado a lectura.
+- **Bad:** dependencia de procesos de verificación de los proveedores; flujos de reautorización y un adaptador por proveedor (`MailboxAuthPort`).
+
+#### Confirmation
+
+Escaneo de la base sin contraseñas, prueba de revocación (≤ 1 min), prueba de token vencido (`NEEDS_REAUTH` y notificación).
 
 ---
 
-### ADR-18: Interoperabilidad con Redes Sociales mediante metadatos OpenGraph sanitizados
+### ADR-23 · Cifrado AES-256-GCM con claves versionadas y rotación en segundo plano
 
-* **Status:** Accepted
-* **Date:** 2026-10-27
-* **Deciders:** Equipo de Arquitectura Trotamundos
+- **Status:** Accepted. Reemplaza parcialmente ADR-08.
+- **Date:** 2026-10-27
+- **Deciders:** Equipo de Arquitectura Trotamundos
 
 #### Context and Problem Statement
-El sistema debe interoperar con redes sociales para permitir a los usuarios compartir sus itinerarios de viaje, garantizando al mismo tiempo que no se expongan datos personales (PII) ni credenciales.
+
+El ADR-08 deja la clave en variables de entorno, sin rotación y con disponibilidad por región sin resolver. La Iteración 4 ya incorporó un gestor de secretos (ADR-17), por lo que el argumento de no sumar infraestructura dejó de aplicar.
 
 #### Decision Drivers
-* SOC1: Compatibilidad con plataformas sociales (Twitter/X, Facebook, WhatsApp, LinkedIn).
-* SEC1: Protección estricta de privacidad y prevención de fuga de datos.
-* Carga rápida de tarjetas de previsualización (< 1,5 s).
+
+- Rotar claves sin interrupción y sin pérdida de datos.
+- Disponibilidad de las claves en cada región (ADR-15).
+- Cifrado autenticado.
 
 #### Considered Options
-1. Permitir acceso público directo a la vista completa del viaje con un token público.
-2. Endpoint dedicado para crawlers sociales (`/share/social/{token}`) que genera únicamente metadatos HTML OpenGraph sanitizados.
+
+1. Mantener la clave única en variables de entorno.
+2. Claves versionadas en el gestor de secretos, AES-256-GCM, `key_version` por registro y re-cifrado en segundo plano.
+3. Envelope encryption con KMS y una clave de datos por registro.
 
 #### Decision Outcome
-Chosen option: **Opción 2 ("Endpoint de metadatos OpenGraph sanitizados")**, ya que brinda previsualizaciones atractivas en redes sociales asegurando que ningún dato confidencial sea indexado o expuesto.
 
-##### Positive Consequences
-* Excelente experiencia visual al compartir en plataformas sociales.
-* Cumple al 100 % con los requisitos de privacidad al omitir nombres completos, PNRs y códigos de reserva.
+Chosen option: **2**. La opción 3 se anota como evolución si crecen los requisitos de cumplimiento.
 
-##### Negative Consequences
-* Si un contacto de la red social desea interactuar con el viaje completo, el usuario creador debe invitarlo formalmente como destinatario designado (`ADR-10`).
+- **Good:** rotación sin downtime; ante compromiso se rota y se re-cifra; GCM detecta alteraciones.
+- **Bad:** las claves deben replicarse a todas las regiones antes de activarse; la tarea `REENCRYPT` consume la tabla de tareas (prioridad más baja).
+
+#### Confirmation
+
+Rotación de prueba con carga activa: 0 errores de descifrado y 100 % de filas en la versión nueva.
 
 ---
 
-### ADR-19: Protocolo de contingencia y reintentos asíncronos para soporte e integración con agencias preferidas
+### ADR-24 · Notificaciones mediante outbox transaccional sobre la tabla de tareas
 
-* **Status:** Accepted
-* **Date:** 2026-10-27
-* **Deciders:** Equipo de Arquitectura Trotamundos
+- **Status:** Accepted. Se apoya en ADR-06, ADR-07, ADR-16 y ADR-20.
+- **Date:** 2026-10-27
+- **Deciders:** Equipo de Arquitectura Trotamundos
 
 #### Context and Problem Statement
-El requerimiento U2 exige transferir el contexto completo del viaje a la agencia preferida. Ante caídas de servicio o picos de tráfico de la agencia, el sistema debe ofrecer un mecanismo de contingencia sin degradar la usabilidad del cliente.
+
+RF-07 pide notificar cambios derivados de RF-01. Notificar desde el worker de ingesta puede avisar de un cambio que luego no se confirma, duplicar avisos ante reintentos y bloquear la ingesta si el canal de push falla.
 
 #### Decision Drivers
-* U2: Garantizar la transferencia del contexto de viaje sin pérdida de datos.
-* Alta disponibilidad y tolerancia a fallos ante caídas de terceros.
-* Mantener la navegación del usuario fluida en todo momento.
+
+- N1: ≤ 60 s y 0 duplicados.
+- Aislar las fallas de los canales de la ingesta.
+- Reutilizar la infraestructura existente (ADR-16).
 
 #### Considered Options
-1. Retornar error de servidor (500/504) al usuario si la API de la agencia no responde.
-2. Encolado de reintentos asíncronos en `background_tasks` combinados con la generación de un ticket provisional y canales alternativos de contacto.
+
+1. Envío síncrono desde el worker de ingesta.
+2. Sondeo periódico desde el cliente, sin notificación activa.
+3. Tarea `NOTIFY` insertada en la misma transacción del cambio, con idempotencia, puerto de canales con breaker y fallback a correo.
 
 #### Decision Outcome
-Chosen option: **Opción 2 ("Encolado de reintentos asíncronos con ticket provisional")**, asegurando resiliencia operativa y alternativas de contacto inmediatas para el usuario.
 
-##### Positive Consequences
-* Ninguna solicitud de asistencia se pierde ante caídas de red o indisponibilidad de la agencia.
-* El usuario recibe confirmación inmediata y vías directas de soporte de respaldo.
+Chosen option: **3**. La opción 1 acopla ingesta y notificación; la opción 2 no cumple con avisar al usuario.
 
-##### Negative Consequences
-* Requiere gestionar tareas en estado de reintento en la cola transaccional
+- **Good:** no hay avisos de cambios no confirmados; los reintentos no duplican; la caída de un canal no frena la ingesta; el idioma sale de ADR-20.
+- **Bad:** más carga sobre la tabla de tareas; hay que mantener preferencias y tokens de dispositivo.
+
+#### Confirmation
+
+Prueba de carga y fault injection en el canal de push: p95 ≤ 60 s y 0 duplicados.
+
+---
+
+### ADR-25 · Archivado incremental con estado explícito y sincronización delta
+
+- **Status:** Accepted
+- **Date:** 2026-10-27
+- **Deciders:** Equipo de Arquitectura Trotamundos
+
+#### Context and Problem Statement
+
+RF-05 exige archivar o eliminar automáticamente los viajes completados. La app móvil (ADR-11) y la analítica (ADR-17) necesitan conocer ese cambio de estado, y el sistema es global, sin ventana común de poco tráfico.
+
+#### Decision Drivers
+
+- Panel limpio y rápido (P2, P3).
+- Propagar el cambio por la sincronización delta.
+- No interferir con ediciones concurrentes (ADR-09).
+- Conservar datos para analítica.
+
+#### Considered Options
+
+1. Filtrado dinámico por fecha en cada consulta.
+2. Borrado físico al terminar el viaje.
+3. Barrido incremental que cambia `status` a `ARCHIVED` en lotes, con `version` y `change_seq`, índices parciales y `archive_pinned`.
+
+#### Decision Outcome
+
+Chosen option: **3**. La opción 1 no deja un estado que la app móvil y la analítica puedan sincronizar ni consultar, y repite la condición en cada lectura. La opción 2 destruye datos que la analítica necesita.
+
+- **Good:** el panel lee solo activos con índice parcial; la app recibe `ARCHIVED` como cualquier cambio; el control optimista evita pisadas; el usuario puede desarchivar.
+- **Bad:** un viaje queda visible hasta gracia + 15 min; el barrido agrega una tarea recurrente; la retención de históricos queda pendiente.
+
+#### Confirmation
+
+Dataset sintético grande con ediciones concurrentes: archivado ≤ gracia + 15 min, esperas p99 < 100 ms y llegada del cambio a un cliente móvil de prueba.
+
+---
+
+### ADR-26 · Tarjeta social sanitizada por lista blanca, convive con itinerarios compartidos con destinatario designado
+
+- **Status:** Accepted. Complementa ADR-10.
+- **Date:** 2026-10-27
+- **Deciders:** Equipo de Arquitectura Trotamundos
+
+#### Context and Problem Statement
+
+La consigna pide interoperar con redes sociales para compartir itinerarios y, a la vez, que solo personas designadas los vean. El ADR-10 descartó el enlace público con identificador anónimo; compartir en redes exige una URL pública que los crawlers puedan leer.
+
+#### Decision Drivers
+
+- SOC1: tarjeta en ≤ 1,5 s y 0 campos fuera de la lista blanca.
+- SEC2: el itinerario completo solo para designados.
+- Privacidad por defecto: destino y fechas son datos sensibles.
+
+#### Considered Options
+
+1. Enlace público a la vista completa del viaje.
+2. SDKs de compartir de cada red social.
+3. Tarjeta `SOCIAL_CARD` en `shared_links`: opt-in, token hasheado, expiración, revocación, snapshot construido por lista blanca, endpoint solo de metadatos con `noindex` y caché pública corta con purga.
+
+#### Decision Outcome
+
+Chosen option: **3**. La opción 1 contradice ADR-10; la opción 2 acopla el sistema a cada red y a sus rastreadores.
+
+- **Good:** la red recibe una vista previa mínima y nunca el itinerario; lectura sin joins; el usuario controla qué se muestra y por cuánto tiempo.
+- **Bad:** las plataformas guardan su propia copia de la vista previa, por lo que la revocación solo se garantiza en nuestro borde (≤ 1 min); el snapshot puede quedar desactualizado si cambia el viaje.
+
+#### Confirmation
+
+Prueba de propiedades sobre la serialización (sin nombres, PNR, emails ni asientos), carga del endpoint (p95 ≤ 1,5 s), validadores de OpenGraph y prueba de purga al revocar.
+
+---
+
+### ADR-27 · Requerimientos avanzados fuera del prototipo, con puntos de extensión
+
+- **Status:** Proposed
+- **Date:** 2026-10-27
+- **Deciders:** Equipo de Arquitectura Trotamundos
+
+#### Context and Problem Statement
+
+La consigna pide elegir al menos un módulo avanzado (recomendador o chatbot). Por ahora no se implementan, pero el diseño no debe impedirlos.
+
+#### Decision Drivers
+
+- Acotar el alcance del prototipo.
+- No cerrar la evolución futura (evolucionabilidad).
+
+#### Considered Options
+
+1. Elegir e incorporar el recomendador (Opción A).
+2. Elegir e incorporar el chatbot (Opción B).
+3. Diferir ambos, documentando los puntos de extensión.
+
+#### Decision Outcome
+
+Proposed: **3**, a confirmar por el equipo, que deberá elegir A o B para la entrega que lo requiera. Puntos de extensión: el chatbot reutilizaría `TripQueryUseCase`, `AgencySupportUseCase` y `AgencyServicePort` (ADR-12) para escalar casos complejos, y `NotificationChannelPort` (ADR-24); el recomendador consumiría la réplica analítica (ADR-17) y registraría las interacciones del usuario como eventos.
+
+- **Good:** no se agrega alcance al prototipo; la arquitectura ya tiene los puertos necesarios.
+- **Bad:** queda una decisión pendiente.
+
+#### Confirmation
+
+Revisión del equipo antes de la entrega que incluya el módulo avanzado.
+
+---
+
+## Consolidación y trazabilidad
+
+| Requerimiento funcional | ADRs |
+|---|---|
+| RF-01 Integración con terceros | 02, 06, 07, 16, 18 |
+| RF-02 Procesamiento de correo | 06, 14, 16, 22, 23 |
+| RF-03 Panel de viajes | 09, 11, 13 |
+| RF-04 Gestión manual | 13 |
+| RF-05 Ciclo de vida del viaje | 25 |
+| RF-06 Resolución de problemas con la agencia | 05, 12, 24 |
+| RF-07 Notificación de cambios | 24 |
+| RF-08 Filtros y whitelists | 14 |
+| RF-09 Compartir itinerarios | 10, 26 |
+| RF-10 Analítica de datos | 17 |
+
+| Atributo de calidad (consigna) | ADRs |
+|---|---|
+| Rendimiento y latencia | 06, 09, 11, 25 |
+| Disponibilidad | 03, 15, 19 |
+| Escalabilidad | 04, 09, 16 |
+| Interoperabilidad | 02, 18, 22, 26 |
+| Seguridad y privacidad | 08 (parcial), 10, 14, 17, 22, 23, 26 |
+| Evolucionabilidad y mantenibilidad | 01, 02, 18, 21, 27 |
+| Usabilidad e internacionalización | 11, 20, 24 |
