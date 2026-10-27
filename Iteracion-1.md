@@ -251,7 +251,7 @@ Bueno: más simple y barata.
 Malo: no cubre la caída total de la región, por lo que no cumple A1.
 Más información
 Iteración 1 (ADD), Pasos 4, 6 y 7: tácticas de A1, DNS global y health checks, y criterio de verificación.
-Relacionados: ADR-0001, ADR-0004.
+Relacionados: ADR-1, ADR-4.
 
 ### ADR-04 · Absorción de picos con autoescalado, caché y cola de ingesta
 
