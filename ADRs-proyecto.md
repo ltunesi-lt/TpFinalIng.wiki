@@ -308,6 +308,8 @@ La agencia se integra con un adaptador de `ProviderPort`, sin cambios en dominio
 - Iteración 1 (ADD), Pasos 1 y 6.
 - Relacionado: [ADR-02](#adr-02).
 
+## ADRs iteracion 2
+
 ## ADR-06 · Pipeline de ingesta con tabla de tareas y workers locales
 
 ---
@@ -690,4 +692,256 @@ Chosen option: **3**.
 #### Confirmation
 
 Buzón de prueba con remitentes permitidos, falsificados y no listados: ningún cuerpo descartado queda almacenado.
+
+## ADRS iteracion 4
+
+## Registros de Decisiones Arquitectónicas (MADR)
+
+### ADR-15 · Datos multirregión con escritor único, réplica entre regiones y failover con fencing
+
+- **Status:** Accepted. Concreta la replicación de datos del ADR-03.
+- **Date:** 2026-10-27
+- **Deciders:** Equipo de Arquitectura Trotamundos
+
+#### Context and Problem Statement
+
+A1 exige redirigir el tráfico a una región sana manteniendo la persistencia, con ≤ 5 min/mes de inactividad (BG3). La capa de datos es el punto difícil: hay que definir quién escribe, cuánto dato puede perderse y cómo evitar dos escritores.
+
+#### Decision Drivers
+
+- Disponibilidad global y RTO corto.
+- Consistencia simple de los datos transaccionales.
+- Complejidad operativa acorde a una startup.
+
+#### Considered Options
+
+1. Una sola región con varias zonas (no cubre la caída de región).
+2. Escritor único con réplica asíncrona entre regiones y failover automático con fencing.
+3. Base distribuida multi-escritor (distributed SQL) o multi-master.
+4. Particionamiento geográfico de usuarios por región de residencia.
+
+#### Decision Outcome
+
+Chosen option: **2**. Mantiene PostgreSQL y consistencia fuerte local, y cumple A1 con RTO ≤ 3 min. La Opción 3 se descarta por complejidad y riesgo de conflictos; la Opción 4 se anota como evolución futura si aparecen requisitos de residencia de datos.
+
+- **Good:** consistencia simple; failover automatizable; lecturas locales por región.
+- **Bad:** RPO distinto de cero entre regiones (≤ 5 s); escrituras desde regiones secundarias con latencia adicional; costo de réplicas y transferencia.
+
+#### Confirmation
+
+Game day de caída de la región escritora midiendo RTO, RPO y ausencia de doble escritor.
+
+#### More Information
+
+Los datos perdidos en la ventana de RPO se recuperan por reingesta idempotente de proveedores y correo (ADR-13) y por reenvío de cambios desde la base local móvil (ADR-11).
+
+---
+
+### ADR-16 · Tabla de tareas con lease, claim concurrente seguro e idempotencia
+
+- **Status:** Accepted. Completa el ADR-06.
+- **Date:** 2026-10-27
+- **Deciders:** Equipo de Arquitectura Trotamundos
+
+#### Context and Problem Statement
+
+Con varias instancias, dos workers pueden tomar la misma tarea, un worker caído puede dejar tareas en `PROCESSING` indefinidamente y una ráfaga de un tipo de tarea puede dejar sin recursos a las demás.
+
+#### Decision Drivers
+
+- No perder ni duplicar efectos de tareas.
+- Recuperación automática ante caídas y despliegues.
+- Mantener la simplicidad de la tabla de tareas.
+
+#### Considered Options
+
+1. Estados sin lease (el ADR-06 original).
+2. Claim con `FOR UPDATE SKIP LOCKED`, lease con heartbeat, reaper, dead-letter, idempotencia y bulkheads por tipo.
+3. Broker externo (Kafka/RabbitMQ) desde ahora.
+
+#### Decision Outcome
+
+Chosen option: **2**, con `TaskQueuePort` para migrar a la Opción 3 si se cumplen los disparadores definidos (lag de ingesta sostenido o contención).
+
+- **Good:** recuperación automática; sin doble toma; prioridades bajo S1.
+- **Bad:** más lógica en el worker; la tabla comparte motor con el resto (mitigado con pool propio, partición y purga).
+
+#### Confirmation
+
+Pruebas con N workers, caídas inyectadas y reinicios: 0 duplicados aplicados y 0 tareas perdidas.
+
+---
+
+### ADR-17 · Réplica analítica dedicada con gobernanza y seudonimización HMAC
+
+- **Status:** Accepted
+- **Date:** 2026-10-27
+- **Deciders:** Equipo de Arquitectura Trotamundos
+
+#### Context and Problem Statement
+
+RF-10 y P4 exigen analítica pesada sin degradar el p95 operativo (≤ 5 %). Una réplica física contiene credenciales cifradas, datos personales y tokens de enlaces compartidos.
+
+#### Decision Drivers
+
+- Aislar CPU e I/O de la analítica.
+- Protección de datos personales y secretos.
+- Reutilizar PostgreSQL.
+
+#### Considered Options
+
+1. Consultas analíticas sobre el primario.
+2. Pipeline de eventos (Kafka/Debezium) hacia un data warehouse.
+3. Réplica asíncrona dedicada con esquema `analytics_views`, rol restringido y seudonimización con HMAC.
+
+#### Decision Outcome
+
+Chosen option: **3**. El HMAC con clave secreta evita la reversión por diccionario que permitiría un hash simple; se complementa con exclusión de tablas sensibles y tamaño mínimo de grupo en exportaciones.
+
+- **Good:** sin impacto de I/O en el primario; datos personales no expuestos; poca infraestructura nueva.
+- **Bad:** atraso de replicación (aceptable en analítica histórica); gestión del pepper.
+
+#### Confirmation
+
+Pruebas de permisos del rol de datos y prueba de carga combinada midiendo la degradación del p95.
+
+---
+
+### ADR-18 · Pruebas de contrato OpenAPI en CI y verificación programada de drift
+
+- **Status:** Accepted
+- **Date:** 2026-10-27
+- **Deciders:** Equipo de Arquitectura Trotamundos
+
+#### Context and Problem Statement
+
+T1 exige detectar en ≤ 10 min incompatibilidades al agregar o modificar adaptadores (ADR-02). Los proveedores pueden cambiar su API sin aviso.
+
+#### Decision Drivers
+
+- Detección temprana en el pipeline.
+- Detección de drift externo.
+- Desarrollo guiado por especificaciones.
+
+#### Considered Options
+
+1. Pruebas manuales de integración antes de cada despliegue.
+2. Contratos solo en cada Pull Request.
+3. Contratos en cada PR más diff de contratos y ejecución nocturna contra sandboxes o grabaciones.
+
+#### Decision Outcome
+
+Chosen option: **3**.
+
+- **Good:** el merge se bloquea ante contratos rotos; el drift se descubre antes de afectar usuarios.
+- **Bad:** mantener especificaciones, mocks y cuentas de prueba.
+
+#### Confirmation
+
+Cambios de contrato deliberados sobre un adaptador de prueba, midiendo el tiempo de detección.
+
+---
+
+### ADR-19 · Despliegue Blue/Green con Expand-Contract y drenaje coordinado con leases
+
+- **Status:** Accepted
+- **Date:** 2026-10-27
+- **Deciders:** Equipo de Arquitectura Trotamundos
+
+#### Context and Problem Statement
+
+D1 exige despliegues sin interrupción y rollback ≤ 5 min. Hay que resolver compatibilidad de esquema entre versiones (incluidas las apps móviles antiguas) y la interrupción de tareas en curso.
+
+#### Decision Drivers
+
+- Cero caída en despliegues.
+- No perder ni corromper tareas.
+- Rollback inmediato.
+
+#### Considered Options
+
+1. Despliegue in-place con detención.
+2. Blue/Green estándar sin migración compatible ni drenaje.
+3. Blue/Green progresivo con probes, Expand-Contract y drenaje por SIGTERM con liberación explícita de tareas.
+
+#### Decision Outcome
+
+Chosen option: **3**.
+
+- **Good:** cambio imperceptible; el rollback sigue siendo posible porque el esquema expandido es compatible hacia atrás; las tareas liberadas se reprocesan sin duplicar efectos.
+- **Bad:** cómputo duplicado durante el despliegue; las fases *contract* se retrasan hasta que no queden versiones antiguas.
+
+#### Confirmation
+
+Despliegue con fallas inyectadas en Green: 0 requests fallidas, 0 tareas perdidas y rollback ≤ 5 min.
+
+---
+
+### ADR-20 · Localización con recursos JSON, formato nativo y tiempos con zona horaria
+
+- **Status:** Accepted
+- **Date:** 2026-10-27
+- **Deciders:** Equipo de Arquitectura Trotamundos
+
+#### Context and Problem Statement
+
+M2 pide sumar un idioma en ≤ 5 días-persona sin cambiar código. Los viajes cruzan husos horarios, por lo que además hay que mostrar bien los horarios.
+
+#### Decision Drivers
+
+- Alta modificabilidad para idiomas.
+- Bajo peso de descarga y buen uso de caché.
+- Horarios correctos en el lugar del evento.
+
+#### Considered Options
+
+1. Textos incrustados en el código.
+2. Servicio externo de traducciones consultado por API.
+3. Recursos JSON versionados en CDN y empaquetados, ICU MessageFormat, `Intl`, y almacenamiento en UTC más zona IANA.
+
+#### Decision Outcome
+
+Chosen option: **3**.
+
+- **Good:** un idioma nuevo es un archivo; horarios coherentes con el lugar; catálogos reutilizables por notificaciones.
+- **Bad:** estrategia de actualización de recursos en la app móvil; requiere revisión de traducciones.
+
+#### Confirmation
+
+Alta cronometrada de un idioma de prueba y pruebas de visualización de horarios entre husos.
+
+---
+
+### ADR-21 · Observabilidad con OpenTelemetry y alertas por SLO
+
+- **Status:** Accepted
+- **Date:** 2026-10-27
+- **Deciders:** Equipo de Arquitectura Trotamundos
+
+#### Context and Problem Statement
+
+Los objetivos medibles (P1 ≤ 5 min, P5 ≤ 15 min, P2 ≤ 800 ms, ≤ 5 min/mes de inactividad) no pueden verificarse ni sostenerse sin telemetría, y el failover depende de health checks confiables.
+
+#### Decision Drivers
+
+- Medir los SLIs de los drivers críticos.
+- Detección de incidentes en ≤ 1 min.
+- Cumplir privacidad en logs.
+
+#### Considered Options
+
+1. Logs de texto sin métricas ni trazas.
+2. Herramienta propietaria acoplada a un proveedor.
+3. OpenTelemetry (métricas, trazas, logs estructurados) con `trace_id` propagado por la tabla de tareas, sondas sintéticas multirregión y alertas por consumo del presupuesto de error.
+
+#### Decision Outcome
+
+Chosen option: **3**.
+
+- **Good:** verificación continua de drivers; trazabilidad de punta a punta; sin lock-in.
+- **Bad:** costo de almacenamiento de telemetría y esfuerzo de instrumentación; enmascarado de datos personales obligatorio.
+
+#### Confirmation
+
+Incidentes inyectados (proveedor lento, región caída, cola atrasada) disparan alerta en ≤ 1 min.
 
