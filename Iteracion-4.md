@@ -164,6 +164,7 @@ RETURNING *;
 
 ### Vista de componentes y conectores (tiempo de ejecución, multirregión)
 
+```mermaid
 flowchart LR
     %% ---------- Clientes ----------
     subgraph CLI["Clientes"]
