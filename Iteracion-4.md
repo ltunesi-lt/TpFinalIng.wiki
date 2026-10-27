@@ -166,32 +166,32 @@ RETURNING *;
 
 ```mermaid
 flowchart LR
-    subgraph CLI["Clientes"]
-        WEB["Web (SPA)"]
-        MOB["App móvil"]
+    subgraph CLI ["Clientes"]
+        WEB["Web"]
+        MOB["App movil"]
     end
 
     GLB["Balanceador global"]
 
-    subgraph RA["Región A (escritora)"]
-        APIA["API sin estado"]
-        WA["Trabajadores (SKIP LOCKED)"]
-        TQA["TaskQueuePort"]
-        PRIM[("PostgreSQL primario")]
-        ANA[("Réplica analítica (5433)")]
+    subgraph RA ["Region A"]
+        APIA["API"]
+        WA["Trabajadores"]
+        TQA["TaskQueue"]
+        PRIM["PostgreSQL primario"]
+        ANA["Replica analitica"]
     end
 
-    subgraph RB["Región B (standby)"]
-        APIB["API sin estado"]
-        REPB[("Réplica regional")]
+    subgraph RB ["Region B"]
+        APIB["API B"]
+        REPB["Replica regional"]
     end
 
-    FO["Controlador de conmutación (fencing)"]
+    FO["Controlador fencing"]
 
-    subgraph OPS["Transversales"]
+    subgraph OPS ["Transversales"]
         GHA["GitHub Actions"]
-        ORQ["Orquestador Azul/Verde"]
-        SM["Gestor de secretos"]
+        ORQ["Orquestador"]
+        SM["Secretos"]
         OTEL["OpenTelemetry"]
     end
 
@@ -208,8 +208,8 @@ flowchart LR
     WA --> TQA
     TQA --> PRIM
 
-    PRIM ==> REPB
-    PRIM ==> ANA
+    PRIM --> REPB
+    PRIM --> ANA
     PRIM -.-> FO
     FO --> PRIM
     FO --> REPB
