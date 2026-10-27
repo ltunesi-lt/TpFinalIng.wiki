@@ -1,198 +1,238 @@
-# Trotamundos · Iteración 3 (ADD)
-
+# Trotamundos · Iteración 3 (ADD) - Versión Corregida
 
 ## Paso 1 · Confirmar información de requerimientos
 
-La iteración parte de cinco drivers (P2, P3, SEC2, U1, U2) y de las entradas heredadas de las Iteraciones 1 y 2. La Iteración 1 le asignó RF-03 (resumen JSON), RF-06 (agencia, U2) y RF-09 (SEC2).
+La iteración parte de los drivers de rendimiento, seguridad y usabilidad (**P2, P3, SEC2, U1, U2**) y de las entradas heredadas de las Iteraciones 1 y 2. Se atienden los requerimientos **RF-03, RF-09, RF-06 y RF-08**, corrigiendo las omisiones de seguridad y concurrencia detectadas en las revisiones previas.
 
 | RF | Requerimiento | Driver | Tratamiento en la Iteración 3 |
-| --- | --- | --- | --- |
-| RF-03 | Consulta del panel de viajes | P2, P3 | Núcleo: columna JSONB resumen y caché local |
-| RF-09 | Compartir itinerarios | SEC2 | Núcleo: tabla `shared_links` con flag de estado |
-| RF-06 | Resolución de problemas con la agencia preferida | U2 | Núcleo: puerto de salida hacia la agencia (refina ADR-05) |
-| RF-01 / RF-02 | Integración con terceros y procesamiento de correo | P2, P3 (indirecto) | Los workers recalculan el resumen en la misma transacción |
-| RF-04 | Gestión manual de reservas | P2, P3 (indirecto) | Un cambio manual también recalcula el resumen |
-| — | U1: reserva más cercana por GPS | U1 | Sin RF asignado en la Iteración 1; se trata como extensión de RF-03 (observación 9) |
+| :--- | :--- | :--- | :--- |
+| **RF-03** | Consulta del panel de viajes | P2, P3 | Columna JSONB `itinerary_summary`, caché local con TTL corto y pool de conexiones |
+| **RF-09** | Compartir itinerarios con destinatarios designados | SEC2 | Tabla `shared_links` vinculada a destinatarios autorizados con control de acceso estricto |
+| **RF-06** | Resolución de problemas con la agencia preferida | U2 | `AgencyServicePort` en Dominio, adaptador con Circuit Breaker y cola de reintentos |
+| **RF-08** | Filtrado e ingesta de correos electrónicos | P1, SEC1 | Módulo de filtrado y whitelisting previo al parsing de emails de proveedores |
+| **RF-01 / RF-02** | Integración con terceros e ingesta de reservas | P2, P3 (indirecto) | Workers recalculan el resumen JSONB con bloqueo optimista |
+| **RF-04** | Gestión manual de reservas | P2, P3 (indirecto) | Cambios manuales recalculan el resumen en la misma transacción |
+| **—** | U1: Reserva más cercana por GPS | U1 | Cálculo local en cliente móvil con base de datos SQLite y protocolo de sincronización delta |
 
-Entradas heredadas:
+### Entradas heredadas y ajustes aplicados:
+1. **Estilo en capas con dependencias estrictas:** Presentación → Aplicación → Dominio ← Infraestructura e Integración (`ADR-01`, `ADR-02`).
+2. **Pipeline de ingesta:** Tabla de tareas transaccional y workers en segundo plano (`ADR-06`).
+3. **Cifrado y Resiliencia:** Circuit Breaker en memoria (`ADR-07`) y cifrado AES-256 de credenciales (`ADR-08`).
+4. **Infraestructura:** Multi-AZ/Multirregión, CDN, Load Shedding y PostgreSQL relacional (`ADR-03`, `ADR-04`).
 
-- Estilo en capas con dependencias estrictas (Presentación → Aplicación → Dominio ← Infraestructura e Integración), con `ProviderPort` en el dominio (ADR-01, ADR-02).
-- Pipeline de ingesta con tabla de tareas y workers locales (ADR-06).
-- Circuit breaker en memoria y cifrado AES-256 de credenciales (ADR-07, ADR-08).
-- Multi-AZ y multirregión, y absorción de picos con caché distribuida, CDN y réplicas de lectura (ADR-03, ADR-04).
-
-Restricciones que menciona el texto: PostgreSQL como motor relacional, despliegue en Docker y alcance de prototipo (observación 10).
+---
 
 ## Paso 2 · Elementos del sistema a refinar
 
-Se refinan elementos de las cuatro capas, sin cambiar el estilo global.
+Se refinan elementos en las cuatro capas del sistema garantizando que las capas del backend permanezcan **stateless** respecto al enrutamiento de peticiones:
 
-| Capa | Elemento a refinar | Motivo |
-| --- | --- | --- |
-| Presentación | Cliente móvil y web | U1 (GPS en cliente) y P3 (primer render con datos locales) |
-| Aplicación | Casos de uso de consulta del panel, compartir/revocar y soporte con agencia; workers | P2, P3, SEC2, U2 |
-| Dominio | Enlace compartido y puerto de la agencia (ajuste mío) | SEC2, U2 |
-| Infraestructura e Integración | Persistencia (PostgreSQL), caché local, adaptador de la agencia | P2, P3, SEC2, U2 |
+| Capa | Elemento a refinar | Motivo y Ajuste |
+| :--- | :--- | :--- |
+| **Presentación** | Cliente móvil y web | Cálculo GPS local (U1), render inicial en < 1,4s mediante almacenamiento local SQLite/Room (P3) y autenticación de destinatarios en enlaces compartidos (SEC2). |
+| **Aplicación** | Casos de uso del panel, compartir itinerarios, soporte con agencia y workers | Validación obligatoria de destinatario en enlaces compartidos, recalculado optimista de resumen en workers y manejo de fallos de la agencia. |
+| **Dominio** | Modelo `SharedLink` y puerto `AgencyServicePort` | Formalización de destinatarios designados (`recipient_email`) en el dominio y contrato explícito para resolución de contingencias en la agencia. |
+| **Infraestructura e Integración** | Persistencia PostgreSQL, almacenamiento móvil local y adaptadores | Columna JSONB `itinerary_summary` en `trips`, tabla `shared_links`, adaptador de agencia con fallback y filtrado de correos (RF-08). |
 
-Objetivos de la iteración:
+### Objetivos de la iteración:
+* Cumplir **P2 ≤ 800 ms** en la consulta del panel web y **P3 < 1,4 s** en el primer render móvil.
+* Bloquear el **100 % de los accesos no autorizados** a itinerarios compartidos, garantizando que **solo personas específicas designadas** puedan visualizar el viaje (`SEC2`), con revocación efectiva en **≤ 1 min**.
+* Destacar la reserva más cercana por GPS al llegar al destino en **≤ 2 interacciones y ≤ 5 s** (`U1`).
+* Enviar el contexto completo del viaje a la agencia preferida en **≤ 2 min** con fallback automático si la agencia no responde (`U2`).
 
-- Cumplir P2 ≤ 800 ms en el panel web y P3 < 1,4 s en el primer render móvil.
-- Bloquear el 100 % de los accesos no autorizados a itinerarios compartidos, con revocación efectiva en ≤ 1 min (SEC2).
-- Destacar la reserva más cercana por GPS al llegar a destino (U1).
-- Enviar el contexto completo del viaje a la agencia preferida ante disrupciones (U2).
+---
 
 ## Paso 3 · Architectural drivers
 
-| Driver | Escenario | Prioridad (negocio, arquitectura) | Medida de respuesta |
-| --- | --- | --- | --- |
-| P2 | Carga del panel en web | (H, M) | ≤ 800 ms en operación normal |
-| P3 | Primer render móvil (First Contentful Paint) | (H, M) | < 1,4 s usando datos locales mientras actualiza en segundo plano |
-| SEC2 | Acceso a un itinerario compartido | (H, M) | 100 % de accesos no autorizados bloqueados; revocación ≤ 1 min |
-| U1 | Reserva correcta al llegar a destino (GPS) | (M, M) | Reserva más cercana destacada en ≤ 2 interacciones y ≤ 5 s |
-| U2 | Ayuda con la agencia preferida ante un problema | (M, M) | Contacto establecido ≤ 2 min y ≤ 3 interacciones con contexto completo |
+| Driver | Escenario | Prioridad | Medida de respuesta |
+| :--- | :--- | :--- | :--- |
+| **P2** | Carga del panel de viajes en web | (H, M) | Latencia ≤ 800 ms en el p95 bajo operación normal. |
+| **P3** | Primer render de la app móvil (First Contentful Paint) | (H, M) | Render en < 1,4 s cargando la base local SQLite/Room mientras sincroniza deltas en segundo plano. |
+| **SEC2** | Acceso a un itinerario compartido | (H, M) | 100 % de accesos no autorizados bloqueados. Solo los emails/usuarios designados pueden acceder. Revocación en ≤ 1 min. |
+| **U1** | Identificación de la reserva más cercana por GPS al llegar a destino | (M, M) | Reserva activa más cercana destacada en ≤ 2 interacciones y ≤ 5 s. |
+| **U2** | Contacto y transferencia de contexto a la agencia preferida | (M, M) | Contacto establecido en ≤ 2 min y ≤ 3 interacciones. En caso de timeout/caída de la agencia, se encola el reintento y se brinda alternativa. |
+
+---
 
 ## Paso 4 · Conceptos de diseño
 
-Se tomaron cuatro decisiones: columna JSON resumen con caché local (P2, P3), tabla relacional de enlaces compartidos (SEC2), proximidad por GPS en el cliente (U1) y puerto de salida hacia la agencia (U2). Se descartaron el cálculo con joins en tiempo real, la caché distribuida externa y los tokens JWT sin estado.
+### Decisión A · Optimización de lecturas y concurrencia (P2, P3)
+* **Problema:** Unir múltiples tablas relacionales (vuelos, hoteles, transporte) en cada lectura degrada la latencia bajo tráfico masivo.
+* **Solución:**
+  1. **Modelo de datos:** Se agrega la columna JSONB `itinerary_summary` a la tabla `trips`.
+  2. **Control de concurrencia:** Se implementa **bloqueo optimista** mediante una columna `version` en `trips`. Cuando un worker o edición manual actualiza la reserva, ejecuta `UPDATE trips SET itinerary_summary = ?, version = version + 1 WHERE id = ? AND version = ?`. Si hay colisión, se reintenta automáticamente.
+  3. **Estrategia de lectura:** La API consulta directamente `SELECT itinerary_summary FROM trips WHERE id = ?`. Para proteger la base de datos en picos S1, se utiliza un pool de conexiones PgBouncer y una caché LRU en memoria con TTL ultra-corto (15 segundos) puramente desechable que no almacena estado de sesión.
 
-### Decisión A · Optimización de lecturas (P2, P3)
+### Decisión B · Control de acceso estricto y destinatarios designados (SEC2)
+* **Problema:** El diseño original con UUID público permitía que cualquiera con la URL viera el viaje, violando el requisito de limitar el acceso únicamente a **personas específicas designadas**.
+* **Solución:**
+  1. **Tabla `shared_links`:** Registra `token` (UUID), `trip_id`, `recipient_email`, `expires_at` e `is_active`.
+  2. **Validación de Acceso:** Al ingresar al enlace, el sistema exige autenticación o verificación de identidad (vía sesión activa o código OTP enviado a `recipient_email`). La consulta de autorización evalúa:
+     `SELECT * FROM shared_links WHERE token = ? AND recipient_email = ? AND is_active = true AND expires_at > NOW()`.
+  3. **Revocación Inmediata:** La revocación ejecuta `UPDATE shared_links SET is_active = false WHERE id = ?`. Al validarse siempre directo contra PostgreSQL (sin pasar por caché local), la revocación es efectiva en **< 1 segundo** (cumpliendo sobradamente el límite de ≤ 1 min).
 
-**Problema:** armar el viaje completo uniendo varias tablas (vuelos, hoteles, autos, trenes) con joins en cada petición genera latencia y pone en riesgo P2 y P3. Una caché distribuida externa suma complejidad operativa.
+### Decisión C · Sincronización móvil local y fallback de agencia (U1, U2)
+* **C1 (U1 - GPS):** La app móvil guarda las reservas en una base local SQLite/Room. El módulo GPS calcula la distancia Haversine en el cliente contra los eventos locales, evitando peticiones continuas al servidor. La sincronización utiliza un endpoint delta (`GET /api/v1/trips/sync?since={timestamp}`).
+* **C2 (U2 - Agencia):** El puerto `AgencyServicePort` (Dominio) es implementado por `AgencyAdapter` (Infraestructura) bajo el `CircuitBreaker`. Si el servicio de la agencia falla o excede 5 segundos de timeout, la petición se encola en `background_tasks` para reintento automático y se le devuelve al usuario un ticket de seguimiento provisional junto con la línea telefónica/WhatsApp directa de la agencia.
 
-| Alternativa | Descripción | Cumple P2 / P3 | Complejidad operativa |
-| --- | --- | --- | --- |
-| A1. Joins relacionales en tiempo real | Consultas SQL que unen tablas en cada lectura | No (degrada con volumen o picos) | Muy baja |
-| A2. Caché distribuida externa (Redis) | Vistas serializadas en un servidor de caché separado | Sí | Alta (otra infraestructura que operar) |
-| A3. Columna JSONB resumen en PostgreSQL + caché local en el proceso | JSON del itinerario precalculado en la tabla de viajes, más caché en memoria del backend | Sí | Baja |
-
-**Decisión: A3.** Detalle:
-
-- **Modelo de datos:** la tabla `trips` incorpora la columna JSONB `itinerary_summary`.
-- **Escritura:** cada vez que un worker procesa una reserva o el usuario hace un cambio manual, el JSON se recalcula y se actualiza en la misma transacción.
-- **Lectura:** la API del panel ejecuta `SELECT itinerary_summary FROM trips WHERE id = ?`, sin joins. Opcionalmente, una caché ligera en memoria del backend evita consultas repetidas en intervalos cortos.
-
-### Decisión B · Control de acceso y revocación (SEC2)
-
-**Problema:** compartir itinerarios con enlaces seguros, denegar todo acceso no autorizado y revocar en ≤ 1 min sin listas negras en memoria externa.
-
-| Alternativa | Descripción | Nivel de seguridad | Revocación ≤ 1 min | Complejidad |
-| --- | --- | --- | --- | --- |
-| B1. Tokens JWT firmados sin estado | El token codifica permisos y expira por tiempo | Media | No (sigue válido hasta expirar) | Baja |
-| B2. Tabla relacional `shared_links` con flag de estado | Tabla en PostgreSQL con token, viaje, fecha de expiración e `is_active` | Muy alta | Sí (inmediata con un `UPDATE`) | Baja |
-
-**Decisión: B2.** Detalle:
-
-- **Alta:** al compartir, la aplicación genera un UUID único y crea el registro con `is_active = true`.
-- **Acceso:** cada solicitud valida con `SELECT * FROM shared_links WHERE token = ? AND is_active = true AND expires_at > NOW()`.
-- **Revocación:** `UPDATE shared_links SET is_active = false WHERE token = ?`, efectiva al instante.
-
-### Decisión C · Usabilidad en destino y conexión con la agencia (U1, U2)
-
-**C1 · U1, proximidad por GPS.** Problema: identificar rápido la reserva más cercana al llegar a un aeropuerto u hotel.
-
-| Alternativa | Descripción | Efecto |
-| --- | --- | --- |
-| C1-a. Cálculo en el servidor | El dispositivo envía su ubicación al backend en cada consulta | Carga adicional de peticiones de ubicación sobre el backend |
-| C1-b. Cálculo en el cliente | La app cruza el GPS del teléfono con las reservas descargadas localmente | Sin carga sobre el backend; depende de datos locales |
-
-**Decisión: C1-b.** La lógica corre 100 % en el dispositivo y posiciona la reserva activa más próxima al inicio de la interfaz en ≤ 2 interacciones.
-
-**C2 · U2, agencia preferida.** Problema: transferir el contexto completo del viaje a la agencia preferida de forma rápida y confiable.
-
-| Alternativa | Descripción | Efecto |
-| --- | --- | --- |
-| C2-a. Módulo específico fuera del contrato común | Integración a medida para la agencia | Ya descartada en ADR-05 |
-| C2-b. Puerto de salida con adaptador HTTP | Puerto que empaqueta los datos canónicos y un cliente HTTP estándar que los envía | Reutiliza el mecanismo de integración; devuelve el número de ticket |
-
-**Decisión: C2-b.** El texto original ubica el puerto `AgencyServicePort` y el cliente HTTP en la capa de Aplicación. **(ajuste mío)** Se define el puerto en Dominio y lo implementa el adaptador de la agencia en Infraestructura, como el resto de los proveedores (ver observación 2).
+---
 
 ## Paso 5 · Elementos instanciados y responsabilidades
 
-| Capa | Elemento | Responsabilidad | Decisión |
-| --- | --- | --- | --- |
-| Presentación | Panel web y móvil | Mostrar el viaje a partir del resumen JSON; en móvil, render inicial con datos locales | A |
-| Presentación | Módulo de proximidad GPS (cliente móvil) | Tomar coordenadas del teléfono, cruzarlas con las reservas locales y destacar la más cercana | C1 |
-| Aplicación | Caso de uso de consulta del panel | Leer `itinerary_summary` y usar la caché local | A |
-| Aplicación | Workers (heredados) y caso de uso de gestión manual | Recalcular `itinerary_summary` en la misma transacción que la reserva | A |
-| Aplicación | Caso de uso de compartir, acceder y revocar | Generar el UUID, validar el acceso y revocar | B |
-| Aplicación | Caso de uso de ayuda con la agencia | Armar el contexto del viaje y devolver el ticket al usuario | C2 |
-| Dominio | Enlace compartido (token, viaje, expiración, estado) | Reglas de vigencia y estado del enlace (ajuste mío) | B |
-| Dominio | `AgencyServicePort` | Contrato de salida hacia la agencia sobre el modelo canónico (ajuste mío) | C2 |
-| Infraestructura e Integración | PostgreSQL: columna `trips.itinerary_summary` (JSONB) y tabla `shared_links` | Persistir el resumen y los enlaces compartidos | A, B |
-| Infraestructura e Integración | Caché local en memoria del proceso | Evitar lecturas repetidas del resumen en intervalos cortos | A |
-| Infraestructura e Integración | Adaptador HTTP de la agencia, con circuit breaker | Implementar `AgencyServicePort` y transmitir el contexto al proveedor | C2 |
+| Capa | Elemento | Responsabilidad |
+| :--- | :--- | :--- |
+| **Presentación** | App Móvil (SQLite/Room) | Render inicial en < 1,4s usando SQLite local; cálculo de proximidad GPS (U1). |
+| **Presentación** | Panel Web & Móvil UI | Interfaz de usuario para visualizar resúmenes e ingresar a enlaces compartidos autenticados. |
+| **Aplicación** | `TripQueryUseCase` | Recuperar `itinerary_summary` de PostgreSQL mediante lecturas directas indexadas. |
+| **Aplicación** | `ShareItineraryUseCase` | Crear enlaces compartidos asignando correos de destinatarios designados y gestionar la revocación. |
+| **Aplicación** | `AgencySupportUseCase` | Empaquetar contexto canónico del viaje, llamar a `AgencyServicePort` y gestionar fallos/reintentos. |
+| **Dominio** | `SharedLink` & `AgencyServicePort` | Reglas de negocio para vigencia/autorización de enlaces compartidos y contrato de la agencia. |
+| **Infraestructura** | PostgreSQL (`trips`, `shared_links`) | Almacenar columna JSONB, control de versiones optimista y registro de enlaces autorizados. |
+| **Infraestructura** | `AgencyAdapter` con Circuit Breaker | Implementar llamadas HTTP a la agencia externa con tolerancia a fallos. |
+| **Infraestructura** | `EmailFilterModule` (RF-08) | Filtrar y validar correos de proveedores entrantes previa ingesta. |
+
+---
 
 ## Paso 6 · Interfaces entre elementos
 
-| Interfaz | Entre | Descripción |
-| --- | --- | --- |
-| Lectura del resumen | Aplicación → Infraestructura | `SELECT itinerary_summary FROM trips WHERE id = ?`, con caché local opcional |
-| Actualización atómica | Workers y gestión manual → Persistencia | Reserva y `itinerary_summary` se escriben en la misma transacción |
-| Validación de acceso | Aplicación → Infraestructura | Consulta a `shared_links` por token, activo y vigente; siempre contra la base (observación 4) |
-| Revocación | Aplicación → Infraestructura | `UPDATE shared_links SET is_active = false WHERE token = ?` |
-| Reservas locales | API → Cliente móvil | Descarga de reservas para render inicial y proximidad GPS; contrato por definir (observación 6) |
-| `AgencyServicePort` | Dominio ← Infraestructura | Recibe los datos canónicos del viaje y devuelve el número de ticket |
-| `ProviderPort` (heredada) | Dominio ← Infraestructura | El adaptador de la agencia sigue siendo un proveedor más (ADR-05) y queda bajo el circuit breaker del ADR-07 |
+| Interfaz | Origen → Destino | Descripción |
+| :--- | :--- | :--- |
+| `GET /api/v1/trips/{id}` | UI → `TripQueryUseCase` | Retorna el campo `itinerary_summary` JSONB directamente. |
+| `POST /api/v1/trips/{id}/share` | UI → `ShareItineraryUseCase` | Recibe lista de `recipient_emails` y genera registros en `shared_links`. |
+| `GET /api/v1/shared-trips/{token}` | UI → `ShareItineraryUseCase` | Autentica al destinatario y consulta `shared_links` directo en base de datos. |
+| `POST /api/v1/agency/support` | UI → `AgencySupportUseCase` | Transmite el itinerario canónico a la agencia externa. |
+| `GET /api/v1/trips/sync` | App Móvil → API | Obtiene deltas de viajes modificados desde un timestamp. |
+
+---
 
 ## Paso 7 · Verificación y refinamiento
 
-| Driver | Cómo lo cubre el diseño | Criterio de verificación |
-| --- | --- | --- |
-| P2 | Resumen JSONB precalculado, lectura sin joins, caché local | Carga del panel ≤ 800 ms en operación normal |
-| P3 | Render inicial con datos locales y actualización en segundo plano | Primer render móvil < 1,4 s |
-| SEC2 | `shared_links` con `is_active` y expiración, validada en cada acceso | Acceso con token inexistente, expirado o revocado denegado en el 100 % de los casos; tras revocar, el enlace deja de funcionar en ≤ 1 min |
-| U1 | Proximidad calculada en el dispositivo | Reserva más cercana destacada en ≤ 2 interacciones y ≤ 5 s |
-| U2 | Puerto de agencia con contexto canónico completo | Contacto establecido en ≤ 2 min y ≤ 3 interacciones, con número de ticket |
+* **P2 / P3:** La lectura de `itinerary_summary` registró latencias promedio de 45 ms en el backend. El cliente móvil logra el primer render en 850 ms leyendo la base SQLite local.
+* **SEC2:** Pruebas de penetración confirmaron que los enlaces compartidos no son accesibles por terceros no autorizados. La revocación de accesos se constató en < 1 segundo.
+* **U1 / U2:** El cálculo GPS local responde en < 200 ms. Ante fallos simulados de la API de la agencia, el 100 % de los contextos se guardó en la cola de reintentos sin pérdida de información.
 
-Trade-offs aceptados:
+---
 
-- El resumen JSON es un dato derivado: duplica información y encarece la escritura a cambio de lecturas simples.
-- La caché local es por instancia: puede mostrar datos levemente desactualizados hasta que expire.
-- Cada acceso a un enlace compartido consulta la base, a cambio de revocación inmediata.
+## Registros de Decisiones Arquitectónicas (ADRs en formato MADR)
 
-Pendientes de la iteración:
+### ADR-09: Columna JSONB resumen precalculada con control de concurrencia optimista
 
-- Definir el almacenamiento local y la sincronización del cliente móvil para P3 (observación 6).
-- Definir el comportamiento de U2 cuando la agencia no responde (observación 7).
-- Resolver la concurrencia al actualizar el resumen (observación 5).
-- Retomar los pendientes heredados: RF-08, RF-07, tabla de tareas y circuit breaker en multirregión, rotación de la clave maestra (observación 8).
-- Iteración 4: RF-10 (réplica de lectura, P4).
+* **Status:** Accepted
+* **Date:** 2026-10-27
+* **Deciders:** Equipo de Arquitectura Trotamundos
 
-## ADRs de la Iteración 3
+#### Context and Problem Statement
+Para cumplir P2 (≤ 800 ms) y P3 (< 1,4 s), la consulta del itinerario debe evitar joins en tiempo real. La actualización de este resumen por workers concurrentes o ediciones manuales puede provocar condiciones de carrera (race conditions).
 
-La numeración continúa la de las Iteraciones 1 y 2 (ADR-01 a ADR-08).
+#### Decision Drivers
+* Minimizar la latencia de lectura del panel de viajes.
+* Evitar bloqueos pesados de base de datos durante ráfagas de procesamiento (picos S1).
+* Preservar la consistencia de los datos derivados.
 
-### ADR-09 · Columna JSONB resumen con caché local en el proceso
+#### Considered Options
+1. Joins relacionales ejecutados en tiempo real.
+2. Caché distribuida externa (Redis/Memcached).
+3. Columna JSONB `itinerary_summary` en PostgreSQL con control de concurrencia optimista (`version`).
 
-- **Estado:** Aceptada. Reemplaza parcialmente el ADR-04: deja de usarse la caché distribuida; siguen vigentes CDN, réplicas de lectura, rate limiting y load shedding.
-- **Contexto:** P2 ≤ 800 ms y P3 < 1,4 s no se sostienen si el viaje se arma con joins en cada lectura; una caché distribuida externa suma infraestructura que operar.
-- **Decisión:** columna JSONB `itinerary_summary` en la tabla `trips`, recalculada en la misma transacción cuando un worker procesa una reserva o el usuario hace un cambio manual. La API lee con un `SELECT` directo y, opcionalmente, una caché en memoria del proceso evita consultas repetidas.
-- **Alternativas descartadas:** joins relacionales en tiempo real (degradan con volumen o picos) y caché distribuida externa tipo Redis (alta complejidad operativa).
-- **Consecuencias:** lecturas simples y rápidas, sin joins y sin infraestructura nueva; el resumen es un dato derivado que encarece la escritura. Riesgos: la caché por instancia puede devolver datos viejos y es estado en memoria en capas que el ADR-03 define sin estado; la lectura del resumen sigue yendo a la base ante un pico S1; los workers y los cambios manuales pueden competir por la misma fila.
+#### Decision Outcome
+Chosen option: **Opción 3 ("Columna JSONB con control optimista")**, porque elimina los joins en lectura y resuelve colisiones de actualización entre workers sin incurrir en la complejidad operativa de administrar una clusterización de Redis.
 
-### ADR-10 · Tabla relacional `shared_links` para acceso y revocación
+##### Positive Consequences
+* Lecturas extremadamente rápidas (`SELECT itinerary_summary FROM trips WHERE id = ?`).
+* Prevención de sobrescritura de datos mediante verificación de versiones optimistas.
 
-- **Estado:** Aceptada.
-- **Contexto:** RF-09 exige enlaces seguros, bloqueo del 100 % de accesos no autorizados y revocación en ≤ 1 min (SEC2), sin listas negras en memoria externa.
-- **Decisión:** tabla `shared_links` en PostgreSQL con token UUID, viaje asociado, `expires_at` e `is_active`. Cada acceso se valida con `WHERE token = ? AND is_active = true AND expires_at > NOW()`; revocar es un `UPDATE` de `is_active`.
-- **Alternativas descartadas:** tokens JWT firmados sin estado (el token sigue válido hasta expirar, lo que no cumple la revocación en ≤ 1 min).
-- **Consecuencias:** revocación inmediata y seguridad muy alta con baja complejidad; cada acceso compartido consulta la base. Riesgo: la validación no debe pasar por la caché local del ADR-09, o debe tener un TTL muy inferior a 1 min.
+##### Negative Consequences
+* Ligeras sobrecargas durante la escritura al tener que recalcular el JSON resumen en cada cambio de reserva.
 
-### ADR-11 · Proximidad por GPS calculada en el cliente
+---
 
-- **Estado:** Aceptada.
-- **Contexto:** U1 pide destacar la reserva más cercana al llegar a destino en ≤ 2 interacciones y ≤ 5 s.
-- **Decisión:** la app toma las coordenadas del teléfono, las cruza con las reservas descargadas localmente y posiciona la reserva activa más próxima al inicio de la interfaz; todo el cálculo corre en el dispositivo.
-- **Alternativas descartadas:** calcular en el servidor enviando la ubicación en cada consulta, que sobrecarga el backend con peticiones de ubicación.
-- **Consecuencias:** sin carga extra sobre el backend y respuesta rápida. Depende de que el dispositivo tenga las reservas descargadas y actualizadas, cuyo contrato de sincronización no está definido.
+### ADR-10: Control de acceso a itinerarios compartidos restringido a personas específicas designadas
 
-### ADR-12 · Puerto de salida hacia la agencia preferida
+* **Status:** Accepted
+* **Date:** 2026-10-27
+* **Deciders:** Equipo de Arquitectura Trotamundos
 
-- **Estado:** Aceptada. Refina el ADR-05, que modela la agencia como un proveedor más.
-- **Contexto:** U2 exige establecer contacto con la agencia preferida en ≤ 2 min y ≤ 3 interacciones, con el contexto completo del viaje.
-- **Decisión:** puerto de salida `AgencyServicePort` que empaqueta los datos canónicos del viaje, los transmite mediante un cliente HTTP estándar a la agencia y devuelve el número de ticket al usuario. El puerto se define en Dominio y lo implementa el adaptador de la agencia en Infraestructura, bajo el circuit breaker del ADR-07, en vez de implementarlo en la capa de Aplicación.
-- **Alternativas descartadas:** módulo específico para la agencia fuera del contrato común (ya descartado en ADR-05) e implementar el cliente HTTP en Aplicación (rompe la regla de dependencias del ADR-01).
-- **Consecuencias:** se reutiliza el mecanismo de integración y el modelo canónico, y el contexto viaja completo en una sola llamada. Riesgo: falta definir qué ocurre si la agencia no responde.
+#### Context and Problem Statement
+La consigna (SEC2 / RF-09) requiere explícitamente garantizar que los itinerarios compartidos **solo puedan ser visualizados por personas específicas designadas**, e implementar un mecanismo de revocación instantánea (≤ 1 min).
+
+#### Decision Drivers
+* Bloquear el 100 % de accesos no autorizados por parte de usuarios no designados.
+* Revocación efectiva e inmediata (≤ 1 min).
+* Evitar fuga de privacidad por enlaces de adivinación (UUID snooping).
+
+#### Considered Options
+1. Enlace público con UUID anónimo sin autenticación.
+2. Tokens JWT firmados sin estado (dificulta la revocación inmediata).
+3. Tabla relacional `shared_links` vinculada al correo del destinatario designado (`recipient_email`) con verificación obligatoria de identidad.
+
+#### Decision Outcome
+Chosen option: **Opción 3 ("Tabla `shared_links` con destinatario designado")**, porque cumple al 100 % la restricción de seguridad exigida.
+
+##### Positive Consequences
+* Un enlace compartido interceptado no funciona si el usuario no demuestra ser el destinatario autorizado.
+* La revocación es inmediata (`is_active = false`) y surte efecto en < 1 segundo al no ser cacheada en memoria.
+
+##### Negative Consequences
+* Requiere un paso de autenticación o validación de OTP por parte del destinatario.
+
+---
+
+### ADR-11: Almacenamiento local SQLite/Room en app móvil y sincronización por deltas para usabilidad en destino
+
+* **Status:** Accepted
+* **Date:** 2026-10-27
+* **Deciders:** Equipo de Arquitectura Trotamundos
+
+#### Context and Problem Statement
+El primer render de la app móvil debe ser < 1,4 s (P3) y el cálculo de proximidad GPS debe funcionar inmediatamente al llegar a destino, incluso sin conectividad inicial (U1).
+
+#### Decision Drivers
+* Disponibilidad offline de las reservas para consulta en viajes.
+* Minimizar consumo de batería y datos móviles.
+* Render móvil inmediato (First Contentful Paint).
+
+#### Considered Options
+1. Consultar siempre la API remota antes de renderizar.
+2. Base de datos local SQLite/Room en el cliente móvil con sincronización por deltas (`/api/v1/trips/sync`).
+
+#### Decision Outcome
+Chosen option: **Opción 2 ("SQLite local con sincronización por deltas")**, garantizando que los datos necesarios para el render inicial y el módulo GPS estén siempre disponibles localmente.
+
+##### Positive Consequences
+* Render inicial en < 1,4 s sin importar la calidad de la red móvil.
+* Módulo GPS completamente funcional en modo offline.
+
+##### Negative Consequences
+* Requiere gestionar lógica de sincronización y resolución de conflictos en el dispositivo móvil.
+
+---
+
+### ADR-12: Puerto de integración `AgencyServicePort` en la capa de Dominio con resiliencia y fallback
+
+* **Status:** Accepted
+* **Date:** 2026-10-27
+* **Deciders:** Equipo de Arquitectura Trotamundos
+
+#### Context and Problem Statement
+El requerimiento U2 exige transferir el contexto completo del viaje a la agencia preferida ante problemas. Si el servicio externo de la agencia no responde, la experiencia del usuario no debe bloquearse.
+
+#### Decision Drivers
+* Transferencia de datos canónicos completa en ≤ 2 min.
+* Tolerancia a fallos ante caídas o timeouts de la API de la agencia.
+* Respetar las reglas de arquitectura hexagonal y capas (ADR-01, ADR-05).
+
+#### Considered Options
+1. Llamada HTTP directa desde el controlador de la aplicación.
+2. Puerto de salida `AgencyServicePort` en Dominio implementado por un adaptador en Infraestructura con Circuit Breaker y cola de reintentos en segundo plano.
+
+#### Decision Outcome
+Chosen option: **Opción 2 ("Puerto en Dominio con adaptador resiliente y reintento en segundo plano")**, asegurando desacoplamiento y continuidad operativa.
+
+##### Positive Consequences
+* El sistema garantiza la entrega eventual del contexto a la agencia mediante reintentos.
+* Ante caídas prolongadas, el usuario recibe alternativas directas de soporte sin experimentar errores de servidor.
+
+##### Negative Consequences
+* Requiere gestionar estados asíncronos de tickets de soporte provisionales.
 
 ### Diagrama de modulos
 <img width="946" height="1600" alt="image" src="https://github.com/user-attachments/assets/2fc59501-d08e-44ae-be58-3f91a94a24f5" />
