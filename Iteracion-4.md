@@ -163,61 +163,8 @@ RETURNING *;
 | Telemetría | Servicios → colector OTel | Métricas, trazas y logs con `trace_id` |
 
 ## Vista de componentes y conectores (tiempo de ejecución, multirregión)
+<img width="8192" height="2170" alt="PostgreSQL Regional Replication Architecture-2026-10-27-221102" src="https://github.com/user-attachments/assets/a25a7e41-c1b9-491a-bbcf-8b90c37c8a83" />
 
-```mermaid
-flowchart LR
-    subgraph CLI ["Clientes"]
-        WEB["Web"]
-        MOB["App movil"]
-    end
-
-    GLB["Balanceador global"]
-
-    subgraph RA ["Region A"]
-        APIA["API"]
-        WA["Trabajadores"]
-        TQA["TaskQueue"]
-        PRIM["PostgreSQL primario"]
-        ANA["Replica analitica"]
-    end
-
-    subgraph RB ["Region B"]
-        APIB["API B"]
-        REPB["Replica regional"]
-    end
-
-    FO["Controlador fencing"]
-
-    subgraph OPS ["Transversales"]
-        GHA["GitHub Actions"]
-        ORQ["Orquestador"]
-        SM["Secretos"]
-        OTEL["OpenTelemetry"]
-    end
-
-    WEB --> GLB
-    MOB --> GLB
-    GLB --> APIA
-    GLB -.-> APIB
-
-    APIA --> PRIM
-    APIA --> TQA
-    APIB --> REPB
-    APIB --> PRIM
-
-    WA --> TQA
-    TQA --> PRIM
-
-    PRIM --> REPB
-    PRIM --> ANA
-    PRIM -.-> FO
-    FO --> PRIM
-    FO --> REPB
-
-    APIA --> SM
-    WA --> SM
-    APIA -.-> OTEL
-    WA -.-> OTEL
 
 <html>
 <body>
