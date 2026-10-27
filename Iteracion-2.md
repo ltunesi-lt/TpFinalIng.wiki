@@ -203,7 +203,7 @@ sequenceDiagram
     end
 ```
 
-> Nota: el estado "Semi-abierto" es el patrón estándar de circuit breaker; la iteración solo describe "corta temporalmente", así que ajustalo si tu diseño no lo prevé.
+> Nota: el estado "Semi-abierto" es el patrón estándar de circuit breaker; la iteración solo describe "corta temporalmente".
 
 ## Protección de credenciales
 
@@ -231,7 +231,7 @@ sequenceDiagram
     S->>MB: escanea el buzón
 ```
 
-Las interfaces también son una propuesta mía, a partir de los estados y roles que describe el texto.
+Las interfaces también son una opción, a partir de los estados y roles que describe el texto.
 
 | Interfaz | Entre | Descripción |
 | --- | --- | --- |
