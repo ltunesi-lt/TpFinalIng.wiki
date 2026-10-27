@@ -1,88 +1,51 @@
-ITERACION 2:
-# Trotamundos · Iteración 2 (ADD)
----
+<html><head></head><body><h1>Trotamundos · Iteración 2 (ADD)</h1>
+<p>27/10/2026</p>
+<p>La Iteración 2 refina la capa de Aplicación y la de Infraestructura e Integración para cumplir los umbrales de latencia de ingesta (P1, P5), la resiliencia ante proveedores externos (A2) y la seguridad de credenciales de correo (SEC1).</p>
+<h2>Consistencia con la Iteración 1</h2>
+<p>Las tres decisiones (A3, B2, C2) son compatibles con lo decidido en la Iteración 1. Hay cinco puntos para corregir o aclarar, indicados abajo.</p>
+<h3>Lo que condice</h3>
 
-## 1. Objetivos y alcance de la iteración
+Tema | Iteración 1 | Iteración 2 | Veredicto
+-- | -- | -- | --
+Estilo | Capas con dependencias estrictas (ADR-01) | Lo hereda como entrada | Condice
+Contrato con proveedores | ProviderPort en el dominio, un adaptador por proveedor (ADR-02) | Lo hereda; el circuit breaker se integra en la capa de infraestructura | Condice
+Cola de ingesta | "Cola para absorber la ingesta" (ADR-04); RF-02 anticipa "Task Table" en la Iteración 2 | A3 concreta la cola como tabla de tareas en la base relacional | Condice
+Alcance por capa | RF-01 y RF-02 viven en Aplicación e Infraestructura | Refina esas dos capas | Condice
+Disponibilidad de lectura | A1: el panel sigue sirviendo ante fallas | A2: 100 % de las lecturas servidas desde datos locales | Condice
 
-La Iteración 2 refina la capa de Aplicación y la capa de Infraestructura e Integración, enfocándose en asegurar que el procesamiento de cambios externos y el escaneo de correo electrónico cumplan con los umbrales de latencia establecidos, manteniendo la resiliencia del sistema y la seguridad de las credenciales de acceso.
 
-### 1.1 Entradas heredadas de la Iteración 1
-- **Estilo global:** Arquitectura en capas con dependencias estrictas hacia abajo (`Presentación → Aplicación → Dominio → Infraestructura e Integración`).
-- El dominio define el contrato `ProviderPort`, implementado como un adaptador en la capa de Infraestructura.
-- Despliegue orientado a alta disponibilidad y tolerancia a fallos.
-
-### 1.2 Objetivos de la iteración
-1. Diseñar el pipeline de ingesta y propagación para actualizaciones de proveedores ($P1 \le 5\text{ min}$).
-2. Implementar la detección y procesamiento automático de reservas a través de correo electrónico ($P5 \le 15\text{ min}$).
-3. Garantizar la resiliencia del sistema ante fallas o lentitud de proveedores externos ($A2$).
-4. Proteger de manera segura las credenciales y el acceso a los buzones de correo ($SEC1$).
-
-### 1.3 Drivers de la iteración
-
-| Driver | Escenario | Prioridad (negocio, arquitectura) | Medida |
-| :--- | :--- | :--- | :--- |
-| **P1** | Propagación de un cambio externo | (H, H) | $\le 5\text{ min}$ desde que la fuente lo genera |
-| **P5** | Reserva detectada por correo | (H, H) | Visible $\le 15\text{ min}$ |
-| **A2** | Proveedor externo caído o lento | (H, M) | 100% de las lecturas del panel siguen servidas |
-| **SEC1** | Seguridad y cifrado de credenciales de correo | (H, H) | 0 credenciales en texto plano; aislamiento de acceso |
-
----
-
-## 2. Decisión A: Pipeline de ingesta y procesamiento mediante tabla de tareas (`P1, P5`)
-
-### 2.1 Problema de diseño
-Se requiere gestionar la llegada de eventos desde dos fuentes con características distintas: webhooks o consultas a APIs de proveedores ($P1$) y sondeo periódico de buzones de correo ($P5$). El sistema debe procesar estas entradas de manera asíncrona para evitar bloqueos operativos y asegurar la normalización al modelo canónico sin pérdida de datos.
-
-### 2.2 Alternativas consideradas
-
-| Alternativa | Descripción | Cumple P1 y P5 | Tolerancia a fallas | Complejidad operativa |
-| :--- | :--- | :--- | :--- | :--- |
-| **A1. Ingesta síncrona directa** | Cada fuente invoca el caso de uso y persiste de inmediato en la base de datos. | Media | Baja (bloquea ante fallas externas) | Baja |
-| **A2. Broker de mensajes externo (Kafka / RabbitMQ)** | Uso de una cola de mensajes distribuida y brokers dedicados. | Alta | Alta | Alta |
-| **A3. Workers locales con cola basada en base de datos (Task Table)** | Tabla relacional auxiliar que almacena estados de tareas (`PENDING`, `PROCESSING`, `DONE`, `FAILED`) procesadas por hilos en segundo plano. | Alta | Alta | Baja a Media |
-
-### 2.3 Decisión: A3, Workers locales con cola en base de datos
-Se selecciona la alternativa A3 por las siguientes razones:
-- **Simplicidad y Coherencia:** Utiliza el mismo motor de base de datos relacional existente, evitando la sobrecarga de operar infraestructura de mensajería distribuida compleja.
-- **Desacoplamiento:** Permite separar la recepción del evento ( webhook o sondeo) de su procesamiento pesado (normalización y persistencia), absorbiendo variaciones de carga.
-- **Control de Estado:** Facilita la implementación de políticas de reintento (*backoff*) y gestión de errores directamente mediante transacciones de base de datos.
-
----
-
-## 3. Decisión B: Resiliencia ante proveedores caídos o lentos ($A2$)
-
-### 3.1 Problema de diseño
-Los sistemas de terceros (aerolíneas, hoteles, proveedores de correo) son propensos a interrupciones o latencias elevadas. El panel de usuario debe garantizar la disponibilidad permanente de la información sin verse afectado por caídas externas.
-
-### 3.2 Alternativas consideradas
-
-| Alternativa | Descripción | Efecto ante proveedor lento | Complejidad |
-| :--- | :--- | :--- | :--- |
-| **B1. Timeout y reintentos simples** | Cortes de conexión por tiempo límite con reintentos inmediatos. | Alto consumo de recursos compartidos y bloqueos en cascada. | Baja |
-| **B2. Circuit Breaker en memoria con degradación controlada** | Patrón de diseño local que evalúa fallos consecutivos, interrumpiendo temporalmente el tráfico al proveedor y sirviendo el último dato conocido o estado degradado. | Aislamiento total; la lectura se sirve desde la base de datos local. | Media |
-
-### 3.3 Decisión: B2, Circuit Breaker en memoria
-Se adopta B2 integrado en la capa de infraestructura. 
-- **Aislamiento:** Evita que fallas de un proveedor externo saturen los hilos de ejecución de la aplicación.
-- **Continuidad de Servicio:** Garantiza que las consultas de los usuarios sigan operativas utilizando la última versión sincronizada de los datos, marcando la antigüedad de la información cuando corresponda.
-
----
-
-## 4. Decisión C: Protección de credenciales y acceso a buzones ($SEC1$)
-
-### 4.1 Problema de diseño
-El escaneo de buzones de correo implica el manejo de credenciales o tokens de acceso de usuarios que deben protegerse rigurosamente frente a vulnerabilidades o accesos no autorizados.
-
-### 4.2 Alternativas consideradas
-
-| Alternativa | Descripción | Nivel de Seguridad | Complejidad de Implementación |
-| :--- | :--- | :--- | :--- |
-| **C1. Almacenamiento en texto plano** | Guardar credenciales directas en la base de datos. | Nulo | Baja |
-| **C2. Cifrado simétrico de aplicación (AES-256)** | Cifrado de credenciales utilizando una clave maestra segura administrada mediante variables de entorno aisladas. | Alto (protege ante exposición directa de base de datos) | Baja a Media |
-| **C3. Servicio de Vault dedicado con KMS** | Infraestructura externa independiente para gestión de secretos y cifrado por sobre. | Muy Alto | Alta |
-
-### 4.3 Decisión: C2, Cifrado simétrico de aplicación (AES-256)
-Se selecciona C2 para asegurar que los datos sensibles almacenados permanezcan cifrados en reposo, cumpliendo con los estándares de privacidad requeridos sin añadir complejidad de infraestructura externa innecesaria para el alcance del sistema.
+<p>Pendientes de la iteración:</p>
+<ul>
+<li>Resolver RF-08 y RF-07 (observaciones 1 y 2).</li>
+<li>Definir qué pasa con la tabla de tareas y el circuit breaker en multirregión, y la rotación de la clave maestra (observación 5).</li>
+<li>RF-03 se optimiza en la Iteración 3 (columna JSON resumen).</li>
+</ul>
+<h2>ADRs de la Iteración 2</h2>
+<p>La numeración continúa la de la Iteración 1 (ADR-01 a ADR-05).</p>
+<h3>ADR-06 · Pipeline de ingesta con tabla de tareas y workers locales</h3>
+<ul>
+<li><strong>Estado:</strong> Aceptada. Concreta la "cola de ingesta" del ADR-04.</li>
+<li><strong>Contexto:</strong> P1 (≤ 5 min) y P5 (≤ 15 min) exigen procesar de forma asíncrona eventos de webhooks, APIs y buzones, sin perder datos.</li>
+<li><strong>Decisión:</strong> tabla relacional de tareas con estados PENDING, PROCESSING, DONE y FAILED, procesada por workers locales en hilos de segundo plano.</li>
+<li><strong>Alternativas descartadas:</strong> ingesta síncrona directa (se bloquea ante fallas externas) y broker externo como Kafka o RabbitMQ (alta complejidad operativa).</li>
+<li><strong>Consecuencias:</strong> reutiliza el motor de base de datos existente, absorbe variaciones de carga y permite reintentos con backoff. Riesgo (observación mía): las tareas comparten motor con las lecturas del panel y, en multirregión, hay que evitar que dos workers tomen la misma tarea.</li>
+</ul>
+<h3>ADR-07 · Circuit breaker en memoria con degradación controlada</h3>
+<ul>
+<li><strong>Estado:</strong> Aceptada. Se apoya en el <code>ProviderPort</code> del ADR-02.</li>
+<li><strong>Contexto:</strong> A2 exige que el 100 % de las lecturas del panel se sigan sirviendo si un proveedor cae o responde lento.</li>
+<li><strong>Decisión:</strong> circuit breaker en memoria dentro de la capa de infraestructura; ante fallos consecutivos corta el tráfico al proveedor y sirve el último dato conocido, marcando su antigüedad.</li>
+<li><strong>Alternativas descartadas:</strong> timeout con reintentos simples (consumo de recursos compartidos y bloqueos en cascada).</li>
+<li><strong>Consecuencias:</strong> las fallas externas no saturan los hilos de la aplicación y las consultas siguen operativas. Riesgo (observación mía): el estado del breaker es por instancia y no se comparte.</li>
+</ul>
+<h3>ADR-08 · Cifrado simétrico de aplicación (AES-256) para credenciales de correo</h3>
+<ul>
+<li><strong>Estado:</strong> Aceptada.</li>
+<li><strong>Contexto:</strong> SEC1 exige 0 credenciales en texto plano y aislamiento de acceso para el escaneo de buzones.</li>
+<li><strong>Decisión:</strong> cifrar las credenciales con AES-256 desde la aplicación; la clave maestra se administra mediante variables de entorno aisladas.</li>
+<li><strong>Alternativas descartadas:</strong> texto plano (seguridad nula) y Vault con KMS (alta complejidad para el alcance del sistema).</li>
+<li><strong>Consecuencias:</strong> los datos quedan cifrados en reposo y se protege ante la exposición directa de la base, sin infraestructura externa. Riesgo (observación mía): la clave debe estar disponible en cada región y no hay rotación definida.</li>
+</ul></body></html>
 ### Proteccion de credenciales:
 <img width="1600" height="1152" alt="proteccion" src="https://github.com/user-attachments/assets/06f53211-095a-4251-929c-cd3657157300" />
 
