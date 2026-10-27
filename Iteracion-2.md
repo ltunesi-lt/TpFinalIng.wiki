@@ -9,8 +9,8 @@ La iteración parte de cuatro drivers y de las entradas heredadas de la Iteraci�
 | RF-01 | Integración con terceros (detalles, actualizaciones, cancelaciones) | Núcleo: P1 y A2 |
 | RF-02 | Procesamiento de correo para crear reservas | Núcleo: P5 y SEC1 |
 | RF-03 | Consulta del panel de viajes | Condiciona A2 (lecturas servidas aunque caiga un proveedor) |
-| RF-07 | Notificación de cambios | Se complementa con el pipeline de ingesta (ver observación 2) |
-| RF-08 | Filtros y whitelists de correo | Asignado a esta iteración por la Iteración 1, no tratado (ver observación 1) |
+| RF-07 | Notificación de cambios | Se complementa con el pipeline de ingesta |
+| RF-08 | Filtros y whitelists de correo | Asignado a esta iteración por la Iteración 1, no tratado |
 
 Entradas heredadas: estilo en capas con dependencias estrictas, `ProviderPort` implementado como adaptador en infraestructura, y despliegue orientado a alta disponibilidad y tolerancia a fallos.
 
