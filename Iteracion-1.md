@@ -123,7 +123,7 @@ Cinco decisiones arquitectónicas salen de esta iteración. Todas figuran como a
 
 #### Contexto y planteamiento del problema
 
-Hay que cubrir los escenarios de calidad A1 (caída de región), S1 (pico por disrupción masiva) e I1/M1 (nuevo proveedor con API estándar) con un equipo de startup. Se necesita un estilo arquitectónico simple y trazable. ¿Qué estilo adoptamos para Trotamundos?
+Hay que cubrir los escenarios de calidad A1 (caída de región), S1 (pico por disrupción masiva) e I1/M1 (nuevo proveedor con API estándar) con un equipo de startup. Se necesita un estilo arquitectónico simple y trazable.
 
 #### Factores de decisión
 
