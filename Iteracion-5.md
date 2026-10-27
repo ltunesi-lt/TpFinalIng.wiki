@@ -216,6 +216,305 @@ erDiagram
     boolean is_active
   }
 ```
+Convenciones de todos los diagramas:
+
+- Los elementos en **verde** son nuevos en la Iteración 5; los grises vienen de las Iteraciones 1 a 4.
+- Línea continua: llamada síncrona. Línea punteada: comunicación asíncrona mediante la tabla `tasks` (ADR-16).
+
+---
+
+## 1. Vista de componentes y conectores (runtime)
+
+```mermaid
+flowchart LR
+    subgraph CLI["Clientes"]
+        WEB["Panel web"]
+        MOB["App móvil<br/>SQLCipher y sync delta"]
+        CRAW["Crawlers y navegadores<br/>de redes sociales"]
+    end
+
+    CDN["CDN<br/>caché pública 5 min con purga"]
+    GW["API Gateway / BFF<br/>rate limiting y load shedding"]
+
+    subgraph APP["Aplicación · casos de uso"]
+        TQ["TripQueryUseCase<br/>ACTIVE o ARCHIVED"]
+        TC["TripCommandUseCase<br/>archivar y desarchivar"]
+        SH["ShareItineraryUseCase<br/>destinatario designado y OTP"]
+        AG["AgencySupportUseCase"]
+        MBU["MailboxConnectionUseCase"]
+        NU["NotificationUseCase"]
+        SS["SocialShareUseCase"]
+    end
+
+    subgraph WRK["Workers con lease y bulkheads · ADR-16"]
+        WI["Worker de ingesta"]
+        WP["Worker de sondeo de buzones"]
+        WN["Worker NOTIFY"]
+        WA["Worker ARCHIVE_SWEEP"]
+        WR["Worker REENCRYPT"]
+        WS["Worker RENDER_SOCIAL_CARD"]
+    end
+
+    subgraph INF["Infraestructura e Integración"]
+        CBP["Adaptadores de proveedores<br/>con circuit breaker"]
+        OAU["Adaptadores OAuth<br/>MailboxAuthPort"]
+        KR["KeyRing<br/>AES-256-GCM versionado"]
+        CHP["Adaptador push<br/>con breaker"]
+        CHM["Adaptador correo<br/>con breaker"]
+        SCR["SocialCardRenderer"]
+        OTP["OtpSender"]
+        CL["Caché LRU local<br/>TTL 15 s"]
+    end
+
+    subgraph DATA["Datos"]
+        DBW[("PostgreSQL escritor<br/>trips, reservations, shared_links,<br/>mailbox_connections, tasks")]
+        DBR[("Réplica de lectura regional")]
+        OBJ[("Almacenamiento de imágenes<br/>de tarjetas sociales")]
+    end
+
+    SM["Gestor de secretos<br/>claves de cifrado y pepper HMAC"]
+
+    subgraph EXT["Sistemas externos"]
+        PROV["Proveedores de viaje<br/>aerolíneas, hoteles, rentadoras"]
+        MAIL["Proveedores de correo<br/>OAuth 2.0"]
+        PUSH["Servicios de push<br/>APNs y FCM"]
+        SMTP["Servicio de envío de correo"]
+        AGE["Agencia preferida"]
+        SOC["Redes sociales"]
+    end
+
+    WEB --> GW
+    MOB --> GW
+    CRAW --> CDN
+    CDN -->|"GET /share/social/token"| GW
+
+    GW --> TQ
+    GW --> TC
+    GW --> SH
+    GW --> AG
+    GW --> MBU
+    GW --> NU
+    GW --> SS
+
+    TQ --> CL
+    CL --> DBR
+    TC --> DBW
+    SH --> DBW
+    SH --> OTP
+    SS --> DBW
+    NU --> DBW
+    MBU --> OAU
+    MBU --> DBW
+    MBU --> KR
+    AG --> AGE
+
+    SS -. "RENDER_SOCIAL_CARD" .-> DBW
+    TC -. "ARCHIVE_SWEEP se reprograma" .-> DBW
+    DBW -. "claim SKIP LOCKED" .-> WI
+    DBW -. "claim SKIP LOCKED" .-> WP
+    DBW -. "claim SKIP LOCKED" .-> WN
+    DBW -. "claim SKIP LOCKED" .-> WA
+    DBW -. "claim SKIP LOCKED" .-> WR
+    DBW -. "claim SKIP LOCKED" .-> WS
+
+    PROV -->|"webhooks y APIs"| CBP
+    CBP --> WI
+    WI -->|"upsert, resumen y tarea NOTIFY<br/>en una transacción"| DBW
+
+    WP --> OAU
+    OAU --> MAIL
+    WP --> KR
+    WP -->|"crea tareas de ingesta"| DBW
+
+    WN --> CHP
+    WN --> CHM
+    CHP --> PUSH
+    CHM --> SMTP
+
+    WA -->|"ACTIVE a ARCHIVED<br/>version y change_seq"| DBW
+    WR --> KR
+    WR -->|"re-cifra filas con versión menor"| DBW
+    WS --> SCR
+    SCR --> OBJ
+    WS -->|"card_snapshot"| DBW
+    SS -->|"URL pública de la tarjeta"| SOC
+    CRAW -. "lee la vista previa" .-> SOC
+
+    KR --> SM
+
+    classDef nuevo fill:#d6f5d6,stroke:#2e7d32,color:#000;
+    classDef previo fill:#eeeeee,stroke:#777,color:#000;
+    class MBU,NU,SS,WN,WA,WR,WS,OAU,KR,CHP,CHM,SCR,OBJ,SOC nuevo;
+    class TQ,TC,SH,AG,WI,WP,CBP,OTP,CL,DBW,DBR,SM,PROV,MAIL,AGE previo;
+```
+
+**Conectores clave**
+
+| Conector | Tipo | Garantía |
+|---|---|---|
+| Ingesta → `NOTIFY` | Outbox transaccional en la misma transacción que el cambio | No se notifica un cambio no confirmado; `idempotency_key = notify:{trip}:{version}:{tipo}` evita duplicados |
+| Workers ← `tasks` | Claim con `SKIP LOCKED`, lease y heartbeat | Sin doble toma; las tareas de un worker caído vuelven a `RETRY` |
+| Sondeo → buzón | OAuth con access token en memoria | Solo se persiste el refresh token cifrado; se verifica `status = ACTIVE` antes de cada uso |
+| `GET /share/social/{token}` | HTTP público vía CDN | Lee solo el snapshot; sin joins ni datos del viaje |
+| `ARCHIVE_SWEEP` → `trips` | Lotes de 500 con `SKIP LOCKED` | Incrementa `version` y `change_seq`, así la app móvil lo recibe por sync delta |
+
+---
+
+## 2. Vista de módulos (capas y puertos)
+
+```mermaid
+flowchart TB
+    subgraph PRES["Presentación"]
+        P1["Conexión de buzón"]
+        P2["Preferencias de notificación"]
+        P3["Panel e historial de viajes"]
+        P4["Compartir en redes"]
+        P5["Vista de itinerario compartido"]
+        P6["Módulo i18n"]
+    end
+
+    subgraph APPL["Aplicación"]
+        A1["MailboxConnectionUseCase"]
+        A2["NotificationUseCase"]
+        A3["TripArchiveUseCase"]
+        A4["SocialShareUseCase"]
+        A5["TripQueryUseCase<br/>TripCommandUseCase<br/>ShareItineraryUseCase<br/>AgencySupportUseCase<br/>SyncUseCase"]
+    end
+
+    subgraph DOM["Dominio"]
+        D1["MailboxConnection"]
+        D2["ChangeClassifier<br/>NotificationPolicy"]
+        D3["Trip<br/>reglas de archivado"]
+        D4["SocialShareCard<br/>lista blanca"]
+        D5["Reservation<br/>TripAssigner<br/>ReservationMergePolicy<br/>SharedLink<br/>EmailFilterPolicy"]
+        subgraph PORTS["Puertos"]
+            PT1["MailboxAuthPort"]
+            PT2["KeyRingPort"]
+            PT3["NotificationChannelPort"]
+            PT4["TaskQueuePort"]
+            PT5["ProviderPort<br/>AgencyServicePort"]
+        end
+    end
+
+    subgraph INFR["Infraestructura e Integración"]
+        I1["Adaptadores OAuth<br/>por proveedor de correo"]
+        I2["KeyRing sobre gestor de secretos<br/>AES-256-GCM"]
+        I3["Adaptadores push y correo<br/>con circuit breaker"]
+        I4["Repositorio de tareas<br/>PostgreSQL"]
+        I5["SocialCardRenderer<br/>endpoint público"]
+        I6["Adaptadores de proveedores<br/>y agencia"]
+        I7["Repositorios PostgreSQL<br/>índices parciales"]
+    end
+
+    PRES --> APPL
+    APPL --> DOM
+
+    PT1 -. "implementa" .- I1
+    PT2 -. "implementa" .- I2
+    PT3 -. "implementa" .- I3
+    PT4 -. "implementa" .- I4
+    PT5 -. "implementa" .- I6
+    D3 -. "persistido por" .- I7
+    D4 -. "snapshot por" .- I5
+
+    classDef nuevo fill:#d6f5d6,stroke:#2e7d32,color:#000;
+    classDef previo fill:#eeeeee,stroke:#777,color:#000;
+    class P1,P2,P3,P4,A1,A2,A3,A4,D1,D2,D3,D4,PT1,PT2,PT3,I1,I2,I3,I5,I7 nuevo;
+    class P5,P6,A5,D5,PT4,PT5,I4,I6 previo;
+```
+
+La regla de ADR-01 se mantiene: cada capa solo conoce a la inferior, y los puertos nuevos (`MailboxAuthPort`, `KeyRingPort`, `NotificationChannelPort`) se definen en el dominio y los implementa la infraestructura.
+
+---
+
+## 3. Vista de despliegue (multirregión)
+
+```mermaid
+flowchart TB
+    USR["Usuarios web y móvil"]
+    CRW["Crawlers de redes sociales"]
+    GLB["Balanceador global con health checks<br/>TTL DNS 30 s"]
+    CDN["CDN global<br/>tarjetas sociales y recursos i18n"]
+
+    subgraph RA["Región A · escritora"]
+        A_LB["Entrada regional"]
+        subgraph A_APP["Capas sin estado · autoescalado multi-AZ"]
+            A_API["API y casos de uso"]
+            subgraph A_POOLS["Pools de workers con bulkheads"]
+                A_WH["webhooks"]
+                A_WN["NOTIFY"]
+                A_WM["escaneo de correo"]
+                A_WG["agencia"]
+                A_WT["mantenimiento:<br/>ARCHIVE_SWEEP, REENCRYPT,<br/>RENDER_SOCIAL_CARD"]
+            end
+        end
+        A_PGB["PgBouncer"]
+        A_DB[("PostgreSQL escritor<br/>Multi-AZ síncrono")]
+        A_AN[("Réplica analítica")]
+        A_SM["Gestor de secretos<br/>claves versionadas"]
+        A_OBJ[("Almacenamiento de imágenes")]
+        A_OTEL["Colector OpenTelemetry"]
+    end
+
+    subgraph RB["Región B · recuperación y lecturas"]
+        B_LB["Entrada regional"]
+        subgraph B_APP["Capas sin estado · autoescalado multi-AZ"]
+            B_API["API y casos de uso"]
+            B_POOLS["Workers en espera<br/>solo actúan si la base es escribible"]
+        end
+        B_DB[("Réplica entre regiones")]
+        B_SM["Gestor de secretos<br/>réplica de claves"]
+        B_OBJ[("Almacenamiento de imágenes<br/>replicado")]
+        B_OTEL["Colector OpenTelemetry"]
+    end
+
+    CTL["Controlador de failover con fencing"]
+
+    subgraph EXT["Servicios externos"]
+        MAILP["Proveedores de correo OAuth"]
+        PUSHP["APNs y FCM"]
+        SMTPP["Servicio de correo saliente"]
+        PROVP["Proveedores de viaje y agencia"]
+    end
+
+    USR --> GLB
+    CRW --> CDN
+    CDN --> GLB
+    GLB --> A_LB
+    GLB --> B_LB
+    A_LB --> A_API
+    B_LB --> B_API
+
+    A_API --> A_PGB --> A_DB
+    A_POOLS --> A_PGB
+    A_DB --> A_AN
+    A_DB == "WAL asíncrono<br/>RPO objetivo menor a 5 s" ==> B_DB
+    B_API --> B_DB
+    B_POOLS -.-> B_DB
+
+    A_SM == "replicación de claves<br/>antes de activar una versión" ==> B_SM
+    A_API --> A_SM
+    B_API --> B_SM
+    A_OBJ == "replicación" ==> B_OBJ
+    A_WT --> A_OBJ
+
+    A_WM --> MAILP
+    A_WN --> PUSHP
+    A_WN --> SMTPP
+    A_WH --> PROVP
+    A_WG --> PROVP
+
+    A_API -.-> A_OTEL
+    B_API -.-> B_OTEL
+    CTL -.-> A_DB
+    CTL -.-> B_DB
+
+    classDef nuevo fill:#d6f5d6,stroke:#2e7d32,color:#000;
+    classDef previo fill:#eeeeee,stroke:#777,color:#000;
+    class A_WN,A_WT,A_SM,B_SM,A_OBJ,B_OBJ,CDN,MAILP,PUSHP,SMTPP nuevo;
+    class USR,GLB,A_LB,A_API,A_WH,A_WM,A_WG,A_PGB,A_DB,A_AN,A_OTEL,B_LB,B_API,B_POOLS,B_DB,B_OTEL,CTL,PROVP,CRW previo;
+```
+
 
 ### Vista de secuencia: conexión de un buzón y revocación
 
