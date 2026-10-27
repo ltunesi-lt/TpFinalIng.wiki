@@ -167,103 +167,57 @@ RETURNING *;
 ```mermaid
 flowchart LR
     subgraph CLI["Clientes"]
-        direction TB
-        WEB["Web (SPA)<br/>recursos i18n desde CDN"]
-        MOB["App móvil<br/>catálogos locales en segundo plano"]
+        WEB["Web (SPA)"]
+        MOB["App móvil"]
     end
 
-    GLB["Balanceador global<br/>chequeos de salud, TTL DNS ≤ 30 s, vallado"]:::newc
+    GLB["Balanceador global"]
 
-    subgraph RA["Región A (escritora activa)"]
-        direction TB
-        APIA["API sin estado<br/>capa de aplicación<br/>control optimista (change_seq)"]:::oldc
-        PROBEA["Sondas /health/liveness<br/>/health/readiness"]:::newc
-        WA["Trabajadores<br/>SKIP LOCKED, arrendamiento,<br/>latido 10 s, mamparos"]:::newc
-        REAPA["Segador (reaper)<br/>PROCESSING vencido → RETRY"]:::newc
-        CBA["Disyuntor por instancia<br/>(ADR-07)"]:::oldc
-        TQA["TaskQueuePort<br/>adaptador PostgreSQL"]:::newc
-        I18NA["Módulo i18n<br/>ICU MessageFormat, Intl, UTC + zona IANA"]:::newc
-        PRIM[("PostgreSQL primario<br/>Multi-AZ síncrono<br/>tabla tasks particionada<br/>pool propio de trabajadores")]:::oldc
-        ANA[("Réplica analítica<br/>puerto 5433<br/>esquema analytics_views<br/>max_standby_streaming_delay alto")]:::newc
+    subgraph RA["Región A (escritora)"]
+        APIA["API sin estado"]
+        WA["Trabajadores (SKIP LOCKED)"]
+        TQA["TaskQueuePort"]
+        PRIM[("PostgreSQL primario")]
+        ANA[("Réplica analítica (5433)")]
     end
 
-    subgraph RB["Región B (réplica, failover)"]
-        direction TB
-        APIB["API sin estado<br/>lecturas desde réplica regional<br/>escrituras hacia Región A"]:::oldc
-        WB["Trabajadores en espera<br/>consultan pg_is_in_recovery()"]:::newc
-        REPB[("Réplica regional<br/>resumen JSONB (ADR-09)")]:::oldc
+    subgraph RB["Región B (standby)"]
+        APIB["API sin estado"]
+        REPB[("Réplica regional")]
     end
 
-    FO["Controlador de conmutación<br/>promueve réplica y aplica fencing"]:::newc
+    FO["Controlador de conmutación (fencing)"]
 
-    subgraph OPS["Entrega, operación y transversal"]
-        direction TB
-        GHA["GitHub Actions<br/>lint OpenAPI, oasdiff, Prism,<br/>Schemathesis, cron de deriva"]:::newc
-        ORQ["Orquestador Azul/Verde<br/>tráfico 5 → 50 → 100 %<br/>rollback automático"]:::newc
-        SHUT["Gestor de apagado suave<br/>SIGTERM, gracia 30 s, libera tareas"]:::newc
-        SM["Gestor de secretos<br/>pepper HMAC, claves de cifrado"]:::oldc
-        OTEL["Colector OpenTelemetry<br/>métricas, trazas, logs"]:::newc
-        SYN["Sondas sintéticas<br/>multirregión"]:::newc
-        ALR["Alertas por consumo<br/>del presupuesto de error"]:::newc
+    subgraph OPS["Transversales"]
+        GHA["GitHub Actions"]
+        ORQ["Orquestador Azul/Verde"]
+        SM["Gestor de secretos"]
+        OTEL["OpenTelemetry"]
     end
 
-    subgraph EXT["Proveedores externos"]
-        PROV["Proveedores de reservas y correo<br/>(vía ProviderPort)"]:::oldc
-        PUSH["Push y correo<br/>de notificación"]:::oldc
-    end
+    WEB --> GLB
+    MOB --> GLB
+    GLB --> APIA
+    GLB -.-> APIB
 
-    ANALYST["Equipo de datos<br/>rol data_analytics_user<br/>statement_timeout 30 min"]:::newc
+    APIA --> PRIM
+    APIA --> TQA
+    APIB --> REPB
+    APIB --> PRIM
 
-    WEB -->|"HTTPS"| GLB
-    MOB -->|"HTTPS, sync delta"| GLB
-    GLB -->|"tráfico activo"| APIA
-    GLB -.->|"failover"| APIB
+    WA --> TQA
+    TQA --> PRIM
 
-    APIA -->|"lectura"| PRIM
-    APIA -->|"escritura"| TQA
-    APIB -->|"lectura"| REPB
-    APIB -->|"escritura remota"| PRIM
+    PRIM ==> REPB
+    PRIM ==> ANA
+    PRIM -.-> FO
+    FO --> PRIM
+    FO --> REPB
 
-    WA -->|"reclama con SKIP LOCKED"| TQA
-    REAPA -->|"devuelve tareas vencidas"| TQA
-    TQA -->|"tabla tasks"| PRIM
-    WB -.->|"espera promoción"| PRIM
-    SHUT -->|"libera PROCESSING → RETRY"| TQA
-
-    WA -->|"llamadas con disyuntor"| CBA
-    CBA -->|"ProviderPort"| PROV
-    WA -->|"NOTIFY"| PUSH
-
-    PRIM ==>|"WAL síncrono intra-región"| PRIM
-    PRIM ==>|"WAL asíncrono, RPO ≤ 5 s"| REPB
-    PRIM ==>|"WAL asíncrono con atraso tolerado"| ANA
-    PRIM -.->|"promoción"| FO
-    FO -->|"fencing: primario en solo lectura"| PRIM
-    FO -->|"promueve"| REPB
-
-    ANALYST -->|"SQL solo lectura"| ANA
-    APIA -->|"pseudonimización HMAC"| SM
-    WA -->|"claves versionadas"| SM
-
-    APIA --> I18NA
-    I18NA -->|"GET /i18n/{locale}.json (hash)"| WEB
-    APIA -.->|"trace_id"| OTEL
-    WA -.->|"trace_id"| OTEL
-    OTEL --> ALR
-    SYN -->|"disponibilidad real"| GLB
-
-    GHA -->|"verifica contratos"| PROV
-    ORQ -->|"cambia tráfico tras sondas"| APIA
-    ORQ -->|"sondas readiness"| PROBEA
-    SHUT -.->|"drena"| WA
-
-    classDef newc fill:#c8e6c9,stroke:#2e7d32,stroke-width:2px,color:#1b5e20
-    classDef oldc fill:#eeeeee,stroke:#616161,stroke-width:1px,color:#212121
-    style CLI fill:#ffffff,stroke:#9e9e9e
-    style RA fill:#fafafa,stroke:#424242,stroke-width:2px
-    style RB fill:#fafafa,stroke:#424242,stroke-width:2px
-    style OPS fill:#ffffff,stroke:#9e9e9e
-    style EXT fill:#ffffff,stroke:#9e9e9e
+    APIA --> SM
+    WA --> SM
+    APIA -.-> OTEL
+    WA -.-> OTEL
 
 <html>
 <body>
