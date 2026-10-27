@@ -162,51 +162,130 @@ RETURNING *;
 | Recursos de idioma | Clientes → CDN | `GET /i18n/{locale}.json` versionado por hash |
 | Telemetría | Servicios → colector OTel | Métricas, trazas y logs con `trace_id` |
 
-### Vista de despliegue multirregión
+### Vista de componentes y conectores (tiempo de ejecución, multirregión)
 
 ```mermaid
-flowchart TB
-  U["Usuarios web y móvil"] --> GLB["Balanceador global con health checks (TTL DNS 30 s)"]
-  GLB --> A_LB
-  GLB --> B_LB
-  subgraph RA["Región A (escritora)"]
-    A_LB["Entrada regional"] --> A_APP["Capas sin estado (autoscaling, multi-AZ)"]
-    A_APP --> A_PGB["PgBouncer"]
-    A_PGB --> A_DB[("PostgreSQL escritor, Multi-AZ síncrono")]
-    A_WK["Workers"] --> A_DB
-    A_DB --> A_AN[("Réplica analítica")]
-  end
-  subgraph RB["Región B (recuperación y lecturas)"]
-    B_LB["Entrada regional"] --> B_APP["Capas sin estado (autoscaling, multi-AZ)"]
-    B_APP --> B_DB[("Réplica entre regiones")]
-    B_WK["Workers en espera"] -.-> B_DB
-  end
-  A_DB == "WAL asíncrono, RPO objetivo menor a 5 s" ==> B_DB
-  CTL["Controlador de failover con fencing"] -.-> A_DB
-  CTL -.-> B_DB
-```
+flowchart LR
+    %% ---------- Clientes ----------
+    subgraph CLI["Clientes"]
+        WEB["Web (SPA)<br/>recursos i18n desde CDN"]
+        MOB["App móvil<br/>catálogos locales en segundo plano"]
+    end
 
-### Vista de secuencia: despliegue Blue/Green con drenaje de workers
+    GLB["Balanceador global<br/>chequeos de salud, TTL DNS ≤ 30 s, vallado"]:::newc
 
-```mermaid
-sequenceDiagram
-  participant CI as Pipeline
-  participant LB as Balanceador
-  participant G as Entorno Green
-  participant B as Entorno Blue
-  participant T as Tabla de tareas
-  CI->>G: despliega nueva versión (esquema expandido)
-  G-->>LB: readiness OK
-  LB->>G: desvía tráfico gradualmente
-  CI->>B: envía SIGTERM a workers
-  B->>T: deja de reclamar tareas
-  B->>T: termina tareas en curso (hasta 30 s)
-  B->>T: libera tareas no terminadas a RETRY
-  G->>T: reclama y reprocesa de forma idempotente
-  alt errores o readiness degradada
-    LB->>B: rollback automático de tráfico
-  end
-```
+    %% ---------- Región A (escritora) ----------
+    subgraph RA["Región A (escritora activa)"]
+        direction TB
+        APIA["API sin estado<br/>capa de aplicación<br/>control optimista (change_seq)"]:::oldc
+        PROBEA["Sondas /health/liveness<br/>/health/readiness"]:::newc
+        WA["Trabajadores<br/>SKIP LOCKED, arrendamiento,<br/>latido 10 s, mamparos"]:::newc
+        REAPA["Segador (reaper)<br/>PROCESSING vencido → RETRY"]:::newc
+        CBA["Disyuntor por instancia<br/>(ADR-07)"]:::oldc
+        TQA["TaskQueuePort<br/>adaptador PostgreSQL"]:::newc
+        I18NA["Módulo i18n<br/>ICU MessageFormat, Intl, UTC + zona IANA"]:::newc
+        PRIM[("PostgreSQL primario<br/>Multi-AZ síncrono<br/>tabla tasks particionada<br/>pool propio de trabajadores")]:::oldc
+        ANA[("Réplica analítica<br/>puerto 5433<br/>esquema analytics_views<br/>max_standby_streaming_delay alto")]:::newc
+    end
+
+    %% ---------- Región B (lectura y standby) ----------
+    subgraph RB["Región B (réplica, failover)"]
+        direction TB
+        APIB["API sin estado<br/>lecturas desde réplica regional<br/>escrituras hacia Región A"]:::oldc
+        WB["Trabajadores en espera<br/>consultan pg_is_in_recovery()"]:::newc
+        REPB[("Réplica regional<br/>resumen JSONB (ADR-09)")]:::oldc
+    end
+
+    FO["Controlador de conmutación<br/>promueve réplica y aplica fencing"]:::newc
+
+    %% ---------- Operación y transversales ----------
+    subgraph OPS["Entrega, operación y transversal"]
+        direction TB
+        GHA["GitHub Actions<br/>lint OpenAPI, oasdiff, Prism,<br/>Schemathesis, cron de deriva"]:::newc
+        ORQ["Orquestador Azul/Verde<br/>tráfico 5 → 50 → 100 %<br/>rollback automático"]:::newc
+        SHUT["Gestor de apagado suave<br/>SIGTERM, gracia 30 s, libera tareas"]:::newc
+        SM["Gestor de secretos<br/>pepper HMAC, claves de cifrado"]:::oldc
+        OTEL["Colector OpenTelemetry<br/>métricas, trazas, logs"]:::newc
+        SYN["Sondas sintéticas<br/>multirregión"]:::newc
+        ALR["Alertas por consumo<br/>del presupuesto de error"]:::newc
+    end
+
+    subgraph EXT["Proveedores externos"]
+        PROV["Proveedores de reservas y correo<br/>(vía ProviderPort)"]:::oldc
+        PUSH["Push y correo<br/>de notificación"]:::oldc
+    end
+
+    ANALYST["Equipo de datos<br/>rol data_analytics_user<br/>statement_timeout 30 min"]:::newc
+
+    %% ---------- Conectores de tráfico ----------
+    WEB -->|"HTTPS"| GLB
+    MOB -->|"HTTPS, sync delta"| GLB
+    GLB -->|"tráfico activo"| APIA
+    GLB -.->|"failover"| APIB
+
+    APIA -->|"lectura"| PRIM
+    APIA -->|"escritura"| TQA
+    APIB -->|"lectura"| REPB
+    APIB -->|"escritura remota"| PRIM
+
+    %% ---------- Conectores de tareas (asíncronos) ----------
+    WA -->|"reclama con SKIP LOCKED"| TQA
+    REAPA -->|"devuelve tareas vencidas"| TQA
+    TQA -->|"tabla tasks"| PRIM
+    WB -.->|"espera promoción"| PRIM
+    SHUT -->|"libera PROCESSING → RETRY"| TQA
+
+    WA -->|"llamadas con disyuntor"| CBA
+    CBA -->|"ProviderPort"| PROV
+    WA -->|"NOTIFY"| PUSH
+
+    %% ---------- Replicación y datos ----------
+    PRIM ==>|"WAL síncrono intra-región"| PRIM
+    PRIM ==>|"WAL asíncrono, RPO ≤ 5 s"| REPB
+    PRIM ==>|"WAL asíncrono con atraso tolerado"| ANA
+    PRIM -.->|"promoción"| FO
+    FO -->|"fencing: primario en solo lectura"| PRIM
+    FO -->|"promueve"| REPB
+
+    ANALYST -->|"SQL solo lectura"| ANA
+    APIA -->|"pseudonimización HMAC"| SM
+    WA -->|"claves versionadas"| SM
+
+    %% ---------- Idiomas y observabilidad ----------
+    APIA --> I18NA
+    I18NA -->|"GET /i18n/{locale}.json (hash)"| WEB
+    APIA -.->|"trace_id"| OTEL
+    WA -.->|"trace_id"| OTEL
+    OTEL --> ALR
+    SYN -->|"disponibilidad real"| GLB
+
+    %% ---------- Despliegue ----------
+    GHA -->|"verifica contratos"| PROV
+    ORQ -->|"cambia tráfico tras sondas"| APIA
+    ORQ -->|"sondas readiness"| PROBEA
+    SHUT -.->|"drena"| WA
+
+    %% ---------- Estilos ----------
+    classDef newc fill:#c8e6c9,stroke:#2e7d32,stroke-width:2px,color:#1b5e20
+    classDef oldc fill:#eeeeee,stroke:#616161,stroke-width:1px,color:#212121
+    style CLI fill:#ffffff,stroke:#9e9e9e
+    style RA fill:#fafafa,stroke:#424242,stroke-width:2px
+    style RB fill:#fafafa,stroke:#424242,stroke-width:2px
+    style OPS fill:#ffffff,stroke:#9e9e9e
+    style EXT fill:#ffffff,stroke:#9e9e9e
+
+<html>
+<body>
+<!--StartFragment--><html><head></head><body><h2 data-path-to-node="2" class="" style="font-family: &quot;Google Sans&quot;, sans-serif !important; line-height: 1.15 !important; margin-top: 0px !important; margin-left: 0px !important; margin-right: 0px !important;">Leyenda (estilo <i data-path-to-node="2" data-index-in-node="16" style="font-family: &quot;Google Sans Text&quot;, sans-serif !important; line-height: 1.15 !important; margin-top: 0px !important; margin-left: 0px !important; margin-right: 0px !important;">Designing Software Architectures</i>)</h2><p data-path-to-node="3" style="--animation-duration: 665ms; font-family: &quot;Google Sans Text&quot;, sans-serif !important; line-height: 1.15 !important; margin-top: 0px !important; margin-left: 0px !important; margin-right: 0px !important;"><b data-path-to-node="3" data-index-in-node="0" style="font-family: &quot;Google Sans Text&quot;, sans-serif !important; line-height: 1.15 !important; margin-top: 0px !important; margin-left: 0px !important; margin-right: 0px !important;">Tipo de vista:</b><span style="font-family: &quot;Google Sans Text&quot;, sans-serif !important; line-height: 1.15 !important; margin-top: 0px !important; margin-left: 0px !important; margin-right: 0px !important;"> Vista de componentes y conectores en tiempo de ejecución.</span><span style="font-family: &quot;Google Sans Text&quot;, sans-serif !important; line-height: 1.15 !important; margin-top: 0px !important; margin-left: 0px !important; margin-right: 0px !important;"> Muestra qué elementos existen durante la operación,</span><span style="font-family: &quot;Google Sans Text&quot;, sans-serif !important; line-height: 1.15 !important; margin-top: 0px !important; margin-left: 0px !important; margin-right: 0px !important;"> cómo se comunican y qué garantías ofrecen sus conectores.</span><span style="font-family: &quot;Google Sans Text&quot;, sans-serif !important; line-height: 1.15 !important; margin-top: 0px !important; margin-left: 0px !important; margin-right: 0px !important;"> No representa módulos ni clases.</span></p><p data-path-to-node="4" style="font-family: &quot;Google Sans Text&quot;, sans-serif !important; line-height: 1.15 !important; margin-top: 0px !important; margin-left: 0px !important; margin-right: 0px !important;"><b data-path-to-node="4" data-index-in-node="0" style="font-family: &quot;Google Sans Text&quot;, sans-serif !important; line-height: 1.15 !important; margin-top: 0px !important; margin-left: 0px !important; margin-right: 0px !important;">Elementos</b></p>
+Símbolo | Significado
+-- | --
+Rectángulo | Componente o elemento de software en ejecución (API, trabajador, orquestador, conmutador).
+Cilindro | Almacén de datos persistente (PostgreSQL primario, réplicas).
+Recuadro con borde (subgrafo) | Nodo de despliegue o frontera de ámbito: región, grupo de operación o sistema externo.
+
+<p data-path-to-node="8" style="font-family: &quot;Google Sans Text&quot;, sans-serif !important; line-height: 1.15 !important; margin-top: 0px !important; margin-left: 0px !important; margin-right: 0px !important;"><b data-path-to-node="8" data-index-in-node="0" style="font-family: &quot;Google Sans Text&quot;, sans-serif !important; line-height: 1.15 !important; margin-top: 0px !important; margin-left: 0px !important; margin-right: 0px !important;">Colores</b></p><ul data-path-to-node="9" style="padding-inline-start: 32px; font-family: &quot;Google Sans Text&quot;, sans-serif !important; line-height: 1.15 !important; margin-top: 0px !important; margin-left: 0px !important; margin-right: 0px !important;"><li style="font-family: &quot;Google Sans Text&quot;, sans-serif !important; line-height: 1.15 !important; margin-top: 0px !important; margin-left: 0px !important; margin-right: 0px !important;"><p data-path-to-node="9,0,0" style="font-family: &quot;Google Sans Text&quot;, sans-serif !important; line-height: 1.15 !important; margin-top: 0px !important; margin-left: 0px !important; margin-right: 0px !important;"><b data-path-to-node="9,0,0" data-index-in-node="0" style="font-family: &quot;Google Sans Text&quot;, sans-serif !important; line-height: 1.15 !important; margin-top: 0px !important; margin-left: 0px !important; margin-right: 0px !important;">Verde:</b><span style="font-family: &quot;Google Sans Text&quot;, sans-serif !important; line-height: 1.15 !important; margin-top: 0px !important; margin-left: 0px !important; margin-right: 0px !important;"> elementos nuevos o refinados en la Iteración 4 (failover,</span><span style="font-family: &quot;Google Sans Text&quot;, sans-serif !important; line-height: 1.15 !important; margin-top: 0px !important; margin-left: 0px !important; margin-right: 0px !important;"> reclamo con arrendamiento,</span><span style="font-family: &quot;Google Sans Text&quot;, sans-serif !important; line-height: 1.15 !important; margin-top: 0px !important; margin-left: 0px !important; margin-right: 0px !important;"> réplica analítica en el puerto 5433,</span><span style="font-family: &quot;Google Sans Text&quot;, sans-serif !important; line-height: 1.15 !important; margin-top: 0px !important; margin-left: 0px !important; margin-right: 0px !important;"> pipeline de contratos,</span><span style="font-family: &quot;Google Sans Text&quot;, sans-serif !important; line-height: 1.15 !important; margin-top: 0px !important; margin-left: 0px !important; margin-right: 0px !important;"> Azul/Verde,</span><span style="font-family: &quot;Google Sans Text&quot;, sans-serif !important; line-height: 1.15 !important; margin-top: 0px !important; margin-left: 0px !important; margin-right: 0px !important;"> i18n,</span><span style="font-family: &quot;Google Sans Text&quot;, sans-serif !important; line-height: 1.15 !important; margin-top: 0px !important; margin-left: 0px !important; margin-right: 0px !important;"> OpenTelemetry).</span></p></li><li style="font-family: &quot;Google Sans Text&quot;, sans-serif !important; line-height: 1.15 !important; margin-top: 0px !important; margin-left: 0px !important; margin-right: 0px !important;"><p data-path-to-node="9,1,0" style="font-family: &quot;Google Sans Text&quot;, sans-serif !important; line-height: 1.15 !important; margin-top: 0px !important; margin-left: 0px !important; margin-right: 0px !important;"><b data-path-to-node="9,1,0" data-index-in-node="0" style="font-family: &quot;Google Sans Text&quot;, sans-serif !important; line-height: 1.15 !important; margin-top: 0px !important; margin-left: 0px !important; margin-right: 0px !important;">Gris:</b><span style="font-family: &quot;Google Sans Text&quot;, sans-serif !important; line-height: 1.15 !important; margin-top: 0px !important; margin-left: 0px !important; margin-right: 0px !important;"> elementos heredados de las Iteraciones 1 a 3 (capas,</span><span style="font-family: &quot;Google Sans Text&quot;, sans-serif !important; line-height: 1.15 !important; margin-top: 0px !important; margin-left: 0px !important; margin-right: 0px !important;"> API,</span><span style="font-family: &quot;Google Sans Text&quot;, sans-serif !important; line-height: 1.15 !important; margin-top: 0px !important; margin-left: 0px !important; margin-right: 0px !important;"> primario,</span><span style="font-family: &quot;Google Sans Text&quot;, sans-serif !important; line-height: 1.15 !important; margin-top: 0px !important; margin-left: 0px !important; margin-right: 0px !important;"> réplica regional,</span><span style="font-family: &quot;Google Sans Text&quot;, sans-serif !important; line-height: 1.15 !important; margin-top: 0px !important; margin-left: 0px !important; margin-right: 0px !important;"> disyuntor,</span><span style="font-family: &quot;Google Sans Text&quot;, sans-serif !important; line-height: 1.15 !important; margin-top: 0px !important; margin-left: 0px !important; margin-right: 0px !important;"> gestor de secretos,</span><span style="font-family: &quot;Google Sans Text&quot;, sans-serif !important; line-height: 1.15 !important; margin-top: 0px !important; margin-left: 0px !important; margin-right: 0px !important;"> proveedores).</span></p></li></ul><p data-path-to-node="10" style="font-family: &quot;Google Sans Text&quot;, sans-serif !important; line-height: 1.15 !important; margin-top: 0px !important; margin-left: 0px !important; margin-right: 0px !important;"><b data-path-to-node="10" data-index-in-node="0" style="font-family: &quot;Google Sans Text&quot;, sans-serif !important; line-height: 1.15 !important; margin-top: 0px !important; margin-left: 0px !important; margin-right: 0px !important;">Decisiones representadas</b></p><ul data-path-to-node="11" style="padding-inline-start: 32px; font-family: &quot;Google Sans Text&quot;, sans-serif !important; line-height: 1.15 !important; margin-top: 0px !important; margin-left: 0px !important; margin-right: 0px !important;"><li style="font-family: &quot;Google Sans Text&quot;, sans-serif !important; line-height: 1.15 !important; margin-top: 0px !important; margin-left: 0px !important; margin-right: 0px !important;"><p data-path-to-node="11,0,0" style="font-family: &quot;Google Sans Text&quot;, sans-serif !important; line-height: 1.15 !important; margin-top: 0px !important; margin-left: 0px !important; margin-right: 0px !important;"><b data-path-to-node="11,0,0" data-index-in-node="0" style="font-family: &quot;Google Sans Text&quot;, sans-serif !important; line-height: 1.15 !important; margin-top: 0px !important; margin-left: 0px !important; margin-right: 0px !important;">Decisión A (ADR-15):</b><span style="font-family: &quot;Google Sans Text&quot;, sans-serif !important; line-height: 1.15 !important; margin-top: 0px !important; margin-left: 0px !important; margin-right: 0px !important;"> un solo escritor en la Región A; la Región B sirve lecturas y solo escribe a través del primario.</span><span style="font-family: &quot;Google Sans Text&quot;, sans-serif !important; line-height: 1.15 !important; margin-top: 0px !important; margin-left: 0px !important; margin-right: 0px !important;"> El controlador de conmutación aplica fencing al primario anterior.</span></p></li><li style="font-family: &quot;Google Sans Text&quot;, sans-serif !important; line-height: 1.15 !important; margin-top: 0px !important; margin-left: 0px !important; margin-right: 0px !important;"><p data-path-to-node="11,1,0" style="font-family: &quot;Google Sans Text&quot;, sans-serif !important; line-height: 1.15 !important; margin-top: 0px !important; margin-left: 0px !important; margin-right: 0px !important;"><b data-path-to-node="11,1,0" data-index-in-node="0" style="font-family: &quot;Google Sans Text&quot;, sans-serif !important; line-height: 1.15 !important; margin-top: 0px !important; margin-left: 0px !important; margin-right: 0px !important;">Decisión B (ADR-16):</b><span style="font-family: &quot;Google Sans Text&quot;, sans-serif !important; line-height: 1.15 !important; margin-top: 0px !important; margin-left: 0px !important; margin-right: 0px !important;"> trabajadores que reclaman con </span><code data-path-to-node="11,1,0" data-index-in-node="51" style="font-family: &quot;Google Sans Text&quot;, sans-serif !important; line-height: 1.15 !important; margin-top: 0px !important; margin-left: 0px !important; margin-right: 0px !important;">SKIP LOCKED</code><span style="font-family: &quot;Google Sans Text&quot;, sans-serif !important; line-height: 1.15 !important; margin-top: 0px !important; margin-left: 0px !important; margin-right: 0px !important;">,</span><span style="font-family: &quot;Google Sans Text&quot;, sans-serif !important; line-height: 1.15 !important; margin-top: 0px !important; margin-left: 0px !important; margin-right: 0px !important;"> latido y reaper; los trabajadores de la región en espera permanecen inactivos mientras la base no es escribible.</span></p></li><li style="font-family: &quot;Google Sans Text&quot;, sans-serif !important; line-height: 1.15 !important; margin-top: 0px !important; margin-left: 0px !important; margin-right: 0px !important;"><p data-path-to-node="11,2,0" style="font-family: &quot;Google Sans Text&quot;, sans-serif !important; line-height: 1.15 !important; margin-top: 0px !important; margin-left: 0px !important; margin-right: 0px !important;"><b data-path-to-node="11,2,0" data-index-in-node="0" style="font-family: &quot;Google Sans Text&quot;, sans-serif !important; line-height: 1.15 !important; margin-top: 0px !important; margin-left: 0px !important; margin-right: 0px !important;">Decisión C (ADR-17):</b><span style="font-family: &quot;Google Sans Text&quot;, sans-serif !important; line-height: 1.15 !important; margin-top: 0px !important; margin-left: 0px !important; margin-right: 0px !important;"> réplica analítica dedicada,</span><span style="font-family: &quot;Google Sans Text&quot;, sans-serif !important; line-height: 1.15 !important; margin-top: 0px !important; margin-left: 0px !important; margin-right: 0px !important;"> con rol de solo lectura y vistas seudonimizadas,</span><span style="font-family: &quot;Google Sans Text&quot;, sans-serif !important; line-height: 1.15 !important; margin-top: 0px !important; margin-left: 0px !important; margin-right: 0px !important;"> aislada de la carga operativa.</span></p></li><li style="font-family: &quot;Google Sans Text&quot;, sans-serif !important; line-height: 1.15 !important; margin-top: 0px !important; margin-left: 0px !important; margin-right: 0px !important;"><p data-path-to-node="11,3,0" style="font-family: &quot;Google Sans Text&quot;, sans-serif !important; line-height: 1.15 !important; margin-top: 0px !important; margin-left: 0px !important; margin-right: 0px !important;"><b data-path-to-node="11,3,0" data-index-in-node="0" style="font-family: &quot;Google Sans Text&quot;, sans-serif !important; line-height: 1.15 !important; margin-top: 0px !important; margin-left: 0px !important; margin-right: 0px !important;">Decisión D (ADR-18):</b><span style="font-family: &quot;Google Sans Text&quot;, sans-serif !important; line-height: 1.15 !important; margin-top: 0px !important; margin-left: 0px !important; margin-right: 0px !important;"> verificación de contratos en CI y en ejecución nocturna contra proveedores.</span></p></li><li style="font-family: &quot;Google Sans Text&quot;, sans-serif !important; line-height: 1.15 !important; margin-top: 0px !important; margin-left: 0px !important; margin-right: 0px !important;"><p data-path-to-node="11,4,0" style="font-family: &quot;Google Sans Text&quot;, sans-serif !important; line-height: 1.15 !important; margin-top: 0px !important; margin-left: 0px !important; margin-right: 0px !important;"><b data-path-to-node="11,4,0" data-index-in-node="0" style="font-family: &quot;Google Sans Text&quot;, sans-serif !important; line-height: 1.15 !important; margin-top: 0px !important; margin-left: 0px !important; margin-right: 0px !important;">Decisión E (ADR-19):</b><span style="font-family: &quot;Google Sans Text&quot;, sans-serif !important; line-height: 1.15 !important; margin-top: 0px !important; margin-left: 0px !important; margin-right: 0px !important;"> despliegue Azul/Verde con sondas de vida y preparación,</span><span style="font-family: &quot;Google Sans Text&quot;, sans-serif !important; line-height: 1.15 !important; margin-top: 0px !important; margin-left: 0px !important; margin-right: 0px !important;"> y drenaje por SIGTERM.</span></p></li><li style="font-family: &quot;Google Sans Text&quot;, sans-serif !important; line-height: 1.15 !important; margin-top: 0px !important; margin-left: 0px !important; margin-right: 0px !important;"><p data-path-to-node="11,5,0" style="font-family: &quot;Google Sans Text&quot;, sans-serif !important; line-height: 1.15 !important; margin-top: 0px !important; margin-left: 0px !important; margin-right: 0px !important;"><b data-path-to-node="11,5,0" data-index-in-node="0" style="font-family: &quot;Google Sans Text&quot;, sans-serif !important; line-height: 1.15 !important; margin-top: 0px !important; margin-left: 0px !important; margin-right: 0px !important;">Decisión F (ADR-20):</b><span style="font-family: &quot;Google Sans Text&quot;, sans-serif !important; line-height: 1.15 !important; margin-top: 0px !important; margin-left: 0px !important; margin-right: 0px !important;"> localización con recursos JSON servidos por CDN y formato con </span><code data-path-to-node="11,5,0" data-index-in-node="83" style="font-family: &quot;Google Sans Text&quot;, sans-serif !important; line-height: 1.15 !important; margin-top: 0px !important; margin-left: 0px !important; margin-right: 0px !important;">Intl</code><span style="font-family: &quot;Google Sans Text&quot;, sans-serif !important; line-height: 1.15 !important; margin-top: 0px !important; margin-left: 0px !important; margin-right: 0px !important;">.</span></p></li><li style="font-family: &quot;Google Sans Text&quot;, sans-serif !important; line-height: 1.15 !important; margin-top: 0px !important; margin-left: 0px !important; margin-right: 0px !important;"><p data-path-to-node="11,6,0" style="font-family: &quot;Google Sans Text&quot;, sans-serif !important; line-height: 1.15 !important; margin-top: 0px !important; margin-left: 0px !important; margin-right: 0px !important;"><b data-path-to-node="11,6,0" data-index-in-node="0" style="font-family: &quot;Google Sans Text&quot;, sans-serif !important; line-height: 1.15 !important; margin-top: 0px !important; margin-left: 0px !important; margin-right: 0px !important;">Decisión G (ADR-21):</b><span style="font-family: &quot;Google Sans Text&quot;, sans-serif !important; line-height: 1.15 !important; margin-top: 0px !important; margin-left: 0px !important; margin-right: 0px !important;"> observabilidad con OpenTelemetry,</span><span style="font-family: &quot;Google Sans Text&quot;, sans-serif !important; line-height: 1.15 !important; margin-top: 0px !important; margin-left: 0px !important; margin-right: 0px !important;"> sondas sintéticas y alertas por presupuesto de error.</span></p></li></ul></body></html><!--EndFragment-->
+</body>
+</html>
 
 ## Paso 7 · Verificación y refinamiento
 
