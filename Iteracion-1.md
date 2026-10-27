@@ -80,11 +80,11 @@ El sistema se divide en cuatro capas, cada una con una responsabilidad única. E
 
 ## Vista de capas
 
-recent:///81e5078306a15dc92988949c6ae0fe7a
+<img width="1000" height="820" alt="vista-de-capas-ult" src="https://github.com/user-attachments/assets/76b0db6f-6a81-4cc8-8832-ce416a7b6810" />
 
 ## Vista de despliegue
 
-recent:///db48d34c6c00814a66a25cde6ae0fff4
+<img width="1120" height="725" alt="vista-de-despliegue-ult" src="https://github.com/user-attachments/assets/700f2006-4c11-4e92-8738-26a205fc9d2b" />
 
 La interfaz clave es `ProviderPort`: la define el dominio y la implementa un adaptador por proveedor. Entre capas, cada una expone sus servicios solo a la capa superior.
 
