@@ -310,31 +310,26 @@ La agencia se integra con un adaptador de `ProviderPort`, sin cambios en dominio
 
 ## ADRs iteracion 2
 
-## ADR-06 · Pipeline de ingesta con tabla de tareas y workers locales
+### ADR-06 · Pipeline de ingesta con tabla de tareas y workers locales
 
----
-status: "accepted"
-date: 2026-10-27
----
-
-### Contexto y planteamiento del problema
+#### Contexto y planteamiento del problema
 
 Hay que recibir eventos de dos fuentes distintas, webhooks o consultas a APIs de proveedores (P1) y sondeo periódico de buzones (P5), procesarlos de forma asíncrona y normalizarlos al modelo canónico sin perder datos. P1 exige propagar un cambio externo en ≤ 5 min y P5 exige que una reserva detectada por correo sea visible en ≤ 15 min. Esta decisión concreta la "cola de ingesta" del ADR-04.
 
-### Factores de decisión
+#### Factores de decisión
 
 * Cumplir P1 (≤ 5 min) y P5 (≤ 15 min).
 * Tolerancia a fallas externas, sin perder eventos.
 * Baja complejidad operativa.
 * Reutilizar la infraestructura existente.
 
-### Opciones consideradas
+#### Opciones consideradas
 
 * Alt-A1. Ingesta síncrona directa
 * Alt-A2. Broker externo (Kafka / RabbitMQ)
 * Alt-A3. Workers locales con cola en base de datos
 
-### Resultado de la decisión
+#### Resultado de la decisión
 
 Opción elegida: **"Alt-A3. Workers locales con cola en base de datos"**. Una tabla relacional de tareas con estados PENDING, PROCESSING, DONE y FAILED, procesada por workers locales en hilos de segundo plano. Usa el motor relacional existente, separa la recepción del evento de su procesamiento pesado y permite reintentos con backoff y manejo de errores mediante transacciones.
 
@@ -372,29 +367,24 @@ Cola distribuida con brokers dedicados.
 
 ---
 
-## ADR-07 · Circuit breaker en memoria con degradación controlada
+### ADR-07 · Circuit breaker en memoria con degradación controlada
 
----
-status: "accepted"
-date: 2026-10-27
----
-
-### Contexto y planteamiento del problema
+#### Contexto y planteamiento del problema
 
 Los terceros (aerolíneas, hoteles, proveedores de correo) pueden caerse o responder lento, y el panel debe seguir disponible. A2 exige que el 100 % de las lecturas del panel se sigan sirviendo si un proveedor cae o responde lento. Esta decisión se apoya en el `ProviderPort` del ADR-02.
 
-### Factores de decisión
+#### Factores de decisión
 
 * A2: 100 % de las lecturas del panel servidas con un proveedor caído o lento.
 * Aislar las fallas externas de los hilos de la aplicación.
 * Complejidad baja a media.
 
-### Opciones consideradas
+#### Opciones consideradas
 
 * Alt-B1. Timeout y reintentos simples
 * Alt-B2. Circuit breaker en memoria con degradación controlada
 
-### Resultado de la decisión
+#### Resultado de la decisión
 
 Opción elegida: **"Alt-B2. Circuit breaker en memoria con degradación controlada"**, integrado en la capa de infraestructura. Ante fallos consecutivos corta el tráfico al proveedor y sirve el último dato conocido desde la base local, marcando su antigüedad cuando corresponda.
 
@@ -421,29 +411,24 @@ Corte por tiempo límite con reintentos inmediatos.
 
 ---
 
-## ADR-08 · Cifrado simétrico de aplicación (AES-256) para credenciales de correo
+### ADR-08 · Cifrado simétrico de aplicación (AES-256) para credenciales de correo
 
----
-status: "accepted"
-date: 2026-10-27
----
-
-### Contexto y planteamiento del problema
+#### Contexto y planteamiento del problema
 
 El escaneo de buzones maneja credenciales o tokens de usuarios que hay que proteger frente a vulnerabilidades y accesos no autorizados. SEC1 exige 0 credenciales en texto plano y aislamiento de acceso.
 
-### Factores de decisión
+#### Factores de decisión
 
 * SEC1: 0 credenciales en texto plano y aislamiento de acceso.
 * No sumar infraestructura externa innecesaria para el alcance del sistema.
 
-### Opciones consideradas
+#### Opciones consideradas
 
 * Alt-C1. Texto plano
 * Alt-C2. Cifrado simétrico de aplicación (AES-256)
 * Alt-C3. Vault dedicado con KMS
 
-### Resultado de la decisión
+#### Resultado de la decisión
 
 Opción elegida: **"Alt-C2. Cifrado simétrico de aplicación (AES-256)"**. Las credenciales se cifran desde la aplicación y la clave maestra se administra mediante variables de entorno aisladas. Los datos sensibles quedan cifrados en reposo sin infraestructura externa.
 
@@ -479,13 +464,7 @@ Infraestructura externa para secretos y cifrado por sobre.
 
 ### ADRs Iteracion 3
 
-## Registros de Decisiones Arquitectónicas (MADR)
-
 ### ADR-09 · Resumen JSONB precalculado con control optimista y lectura desde réplica regional
-
-- **Status:** Accepted. Refina la parte de caché del ADR-04.
-- **Date:** 2026-10-27
-- **Deciders:** Equipo de Arquitectura Trotamundos
 
 #### Context and Problem Statement
 
@@ -522,10 +501,6 @@ Si la caché local no alcanza P2, se reevalúa la caché distribuida de la Opci�
 ---
 
 ### ADR-10 · Itinerarios compartidos restringidos a destinatarios designados
-
-- **Status:** Accepted
-- **Date:** 2026-10-27
-- **Deciders:** Equipo de Arquitectura Trotamundos
 
 #### Context and Problem Statement
 
@@ -592,10 +567,6 @@ Pruebas de sincronización con cortes de red, borrados y ediciones concurrentes;
 
 ### ADR-12 · `AgencyServicePort` con adaptador resiliente y reintentos asíncronos
 
-- **Status:** Accepted. Refina parcialmente el ADR-05.
-- **Date:** 2026-10-27
-- **Deciders:** Equipo de Arquitectura Trotamundos
-
 #### Context and Problem Statement
 
 U2 exige transferir el contexto del viaje a la agencia preferida en ≤ 2 min. Si la agencia no responde, la experiencia del usuario no puede bloquearse.
@@ -627,10 +598,6 @@ Fault injection con agencia caída: 100 % de solicitudes encoladas y ticket emit
 
 ### ADR-13 · Agrupación automática en viajes y precedencia manual vs proveedor
 
-- **Status:** Accepted
-- **Date:** 2026-10-27
-- **Deciders:** Equipo de Arquitectura Trotamundos
-
 #### Context and Problem Statement
 
 El producto organiza reservas por viaje (RF-03) y permite edición manual (RF-04) mientras los proveedores siguen actualizando (RF-01) y los eventos pueden llegar duplicados o fuera de orden.
@@ -661,10 +628,6 @@ Tests de dominio con casos de solapamiento, múltiples candidatos, eventos dupli
 ---
 
 ### ADR-14 · Filtrado y whitelists de correo previos al parsing
-
-- **Status:** Accepted
-- **Date:** 2026-10-27
-- **Deciders:** Equipo de Arquitectura Trotamundos
 
 #### Context and Problem Statement
 
@@ -698,10 +661,6 @@ Buzón de prueba con remitentes permitidos, falsificados y no listados: ningún 
 ## Registros de Decisiones Arquitectónicas (MADR)
 
 ### ADR-15 · Datos multirregión con escritor único, réplica entre regiones y failover con fencing
-
-- **Status:** Accepted. Concreta la replicación de datos del ADR-03.
-- **Date:** 2026-10-27
-- **Deciders:** Equipo de Arquitectura Trotamundos
 
 #### Context and Problem Statement
 
@@ -739,10 +698,6 @@ Los datos perdidos en la ventana de RPO se recuperan por reingesta idempotente d
 
 ### ADR-16 · Tabla de tareas con lease, claim concurrente seguro e idempotencia
 
-- **Status:** Accepted. Completa el ADR-06.
-- **Date:** 2026-10-27
-- **Deciders:** Equipo de Arquitectura Trotamundos
-
 #### Context and Problem Statement
 
 Con varias instancias, dos workers pueden tomar la misma tarea, un worker caído puede dejar tareas en `PROCESSING` indefinidamente y una ráfaga de un tipo de tarea puede dejar sin recursos a las demás.
@@ -773,10 +728,6 @@ Pruebas con N workers, caídas inyectadas y reinicios: 0 duplicados aplicados y 
 ---
 
 ### ADR-17 · Réplica analítica dedicada con gobernanza y seudonimización HMAC
-
-- **Status:** Accepted
-- **Date:** 2026-10-27
-- **Deciders:** Equipo de Arquitectura Trotamundos
 
 #### Context and Problem Statement
 
@@ -809,10 +760,6 @@ Pruebas de permisos del rol de datos y prueba de carga combinada midiendo la deg
 
 ### ADR-18 · Pruebas de contrato OpenAPI en CI y verificación programada de drift
 
-- **Status:** Accepted
-- **Date:** 2026-10-27
-- **Deciders:** Equipo de Arquitectura Trotamundos
-
 #### Context and Problem Statement
 
 T1 exige detectar en ≤ 10 min incompatibilidades al agregar o modificar adaptadores (ADR-02). Los proveedores pueden cambiar su API sin aviso.
@@ -843,10 +790,6 @@ Cambios de contrato deliberados sobre un adaptador de prueba, midiendo el tiempo
 ---
 
 ### ADR-19 · Despliegue Blue/Green con Expand-Contract y drenaje coordinado con leases
-
-- **Status:** Accepted
-- **Date:** 2026-10-27
-- **Deciders:** Equipo de Arquitectura Trotamundos
 
 #### Context and Problem Statement
 
@@ -879,10 +822,6 @@ Despliegue con fallas inyectadas en Green: 0 requests fallidas, 0 tareas perdida
 
 ### ADR-20 · Localización con recursos JSON, formato nativo y tiempos con zona horaria
 
-- **Status:** Accepted
-- **Date:** 2026-10-27
-- **Deciders:** Equipo de Arquitectura Trotamundos
-
 #### Context and Problem Statement
 
 M2 pide sumar un idioma en ≤ 5 días-persona sin cambiar código. Los viajes cruzan husos horarios, por lo que además hay que mostrar bien los horarios.
@@ -913,10 +852,6 @@ Alta cronometrada de un idioma de prueba y pruebas de visualización de horarios
 ---
 
 ### ADR-21 · Observabilidad con OpenTelemetry y alertas por SLO
-
-- **Status:** Accepted
-- **Date:** 2026-10-27
-- **Deciders:** Equipo de Arquitectura Trotamundos
 
 #### Context and Problem Statement
 
