@@ -17,7 +17,6 @@ La iteración parte de 10 requerimientos funcionales, tres escenarios de calidad
 | RF-09 | Compartir itinerarios | — | Se refina en la Iteración 3 (SEC2) |
 | RF-10 | Analítica de datos | — | Se refina en la Iteración 4 (réplica de lectura, P4) |
 
-Restricciones técnicas y de negocio: completar desde el enunciado, el documento fuente de la iteración no las lista.
 
 ## Paso 2 · Architectural drivers
 Tres drivers guían la iteración: caída de región (A1), pico por disrupción masiva (S1) y nuevo proveedor con API estándar (I1/M1). Los dos primeros tienen prioridad (H, H).
