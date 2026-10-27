@@ -166,14 +166,15 @@ RETURNING *;
 
 ```mermaid
 flowchart LR
-    subgraph CLI ["Clientes"]
+    subgraph CLI["Clientes"]
+        direction TB
         WEB["Web (SPA)<br/>recursos i18n desde CDN"]
         MOB["App móvil<br/>catálogos locales en segundo plano"]
     end
 
     GLB["Balanceador global<br/>chequeos de salud, TTL DNS ≤ 30 s, vallado"]:::newc
 
-    subgraph RA ["Región A (escritora activa)"]
+    subgraph RA["Región A (escritora activa)"]
         direction TB
         APIA["API sin estado<br/>capa de aplicación<br/>control optimista (change_seq)"]:::oldc
         PROBEA["Sondas /health/liveness<br/>/health/readiness"]:::newc
@@ -186,7 +187,7 @@ flowchart LR
         ANA[("Réplica analítica<br/>puerto 5433<br/>esquema analytics_views<br/>max_standby_streaming_delay alto")]:::newc
     end
 
-    subgraph RB ["Región B (réplica, failover)"]
+    subgraph RB["Región B (réplica, failover)"]
         direction TB
         APIB["API sin estado<br/>lecturas desde réplica regional<br/>escrituras hacia Región A"]:::oldc
         WB["Trabajadores en espera<br/>consultan pg_is_in_recovery()"]:::newc
@@ -195,18 +196,18 @@ flowchart LR
 
     FO["Controlador de conmutación<br/>promueve réplica y aplica fencing"]:::newc
 
-    subgraph OPS ["Entrega, operación y transversal"]
+    subgraph OPS["Entrega, operación y transversal"]
         direction TB
         GHA["GitHub Actions<br/>lint OpenAPI, oasdiff, Prism,<br/>Schemathesis, cron de deriva"]:::newc
         ORQ["Orquestador Azul/Verde<br/>tráfico 5 → 50 → 100 %<br/>rollback automático"]:::newc
         SHUT["Gestor de apagado suave<br/>SIGTERM, gracia 30 s, libera tareas"]:::newc
-        SM["Gestor de secretos<br/>pepper HMAC, claves de cifrado"]:::newc
+        SM["Gestor de secretos<br/>pepper HMAC, claves de cifrado"]:::oldc
         OTEL["Colector OpenTelemetry<br/>métricas, trazas, logs"]:::newc
         SYN["Sondas sintéticas<br/>multirregión"]:::newc
         ALR["Alertas por consumo<br/>del presupuesto de error"]:::newc
     end
 
-    subgraph EXT ["Proveedores externos"]
+    subgraph EXT["Proveedores externos"]
         PROV["Proveedores de reservas y correo<br/>(vía ProviderPort)"]:::oldc
         PUSH["Push y correo<br/>de notificación"]:::oldc
     end
