@@ -392,14 +392,13 @@ Cola distribuida con brokers dedicados.
 ---
 
 ### ADR-07 · Circuit breaker en memoria con degradación controlada
-
-#### Contexto y planteamiento del problema
-
 ---
 status: accepted
 decision-makers: [Barragan, Esteban - Keegan, Ian - Tome, Micaela Luana - Tunesi, Lucia]
 consulted: [Catedra de Ing. Software]
 ---
+
+#### Contexto y planteamiento del problema
 
 Los terceros (aerolíneas, hoteles, proveedores de correo) pueden caerse o responder lento, y el panel debe seguir disponible. A2 exige que el 100 % de las lecturas del panel se sigan sirviendo si un proveedor cae o responde lento. Esta decisión se apoya en el `ProviderPort` del ADR-02.
 
@@ -443,7 +442,7 @@ Corte por tiempo límite con reintentos inmediatos.
 
 ### ADR-08 · Cifrado simétrico de aplicación (AES-256) para credenciales de correo
 ---
-status: accepted
+status: superseded by ADR-23
 decision-makers: [Barragan, Esteban - Keegan, Ian - Tome, Micaela Luana - Tunesi, Lucia]
 consulted: [Catedra de Ing. Software]
 ---
