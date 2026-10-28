@@ -150,6 +150,464 @@ RETURNING *;
 
 ## Paso 6 · Interfaces entre elementos
 
+## Vista 1 · Módulos: capas con los elementos nuevos de la Iteración 4
+
+```mermaid
+---
+title: Vista de módulos (capas y usos) · Trotamundos · Iteración 4
+---
+flowchart TB
+    subgraph PRES["Capa de Presentación · refinada"]
+        I18N["Módulo de localización i18n<br/>ICU MessageFormat, Intl, fallback<br/>M2"]
+        UIT["Formateo de fechas con zona IANA<br/>M2"]
+    end
+
+    subgraph APP["Capa de Aplicación · refinada"]
+        WP["Pool de workers<br/>claim, heartbeat, bulkheads<br/>P1, S1"]
+        RP["Reaper de leases vencidos<br/>P1, S1"]
+        GS["Gestor de apagado suave<br/>drenaje por SIGTERM<br/>D1"]
+        HC["Endpoints de salud<br/>liveness y readiness<br/>D1"]
+        NI["Catálogos de mensajes del servidor<br/>notificaciones y correos<br/>M2"]
+    end
+
+    subgraph DOM["Capa de Dominio · puertos nuevos y heredados"]
+        MC["Modelo canónico<br/>heredado"]
+        PP{{"ProviderPort<br/>heredado, versionado OpenAPI"}}
+        TQP{{"TaskQueuePort<br/>evoluciona TareaPort"}}
+        PSP{{"PseudonymizerPort<br/>propuesto"}}
+        TLP{{"TelemetryPort<br/>propuesto"}}
+    end
+
+    subgraph INF["Capa de Infraestructura e Integración · refinada"]
+        TR["Repositorio de tareas<br/>tabla tasks particionada<br/>SKIP LOCKED y leases"]
+        PGW["Acceso a PostgreSQL<br/>escritor y réplicas"]
+        ADP["Adaptadores de proveedores<br/>heredados"]
+        CB["Circuit breaker<br/>por instancia, heredado"]
+        AV["Vistas analytics_views<br/>sobre réplica analítica<br/>P4"]
+        HM["Seudonimizador HMAC-SHA256<br/>P4"]
+        SM["Cliente del gestor de secretos<br/>pepper HMAC"]
+        OT["Instrumentación OpenTelemetry<br/>OBS1"]
+    end
+
+    subgraph ENT["Entrega · contratos"]
+        CON["Especificaciones OpenAPI<br/>contracts/provider-port y providers<br/>T1"]
+    end
+
+    I18N --> UIT
+    WP --> TQP
+    WP --> PP
+    WP --> MC
+    RP --> TQP
+    GS --> WP
+    GS --> TQP
+    HC --> PGW
+    NI --> I18N
+    WP --> TLP
+
+    TR -. "implementa" .-> TQP
+    ADP -. "implementa" .-> PP
+    HM -. "implementa" .-> PSP
+    OT -. "implementa" .-> TLP
+
+    TR --> PGW
+    CB -->|"envuelve"| ADP
+    AV --> HM
+    HM --> SM
+    CON -. "define el contrato de" .-> PP
+    ADP -. "validado contra" .-> CON
+
+    classDef puerto fill:#fff3cd,stroke:#b8860b,color:#000;
+    classDef nuevo fill:#e3f2fd,stroke:#1565c0,color:#000;
+    classDef heredado fill:#f5f5f5,stroke:#777,color:#000;
+    class PP,TQP,PSP,TLP puerto;
+    class I18N,UIT,WP,RP,GS,HC,NI,TR,AV,HM,SM,OT,CON nuevo;
+    class MC,ADP,CB,PGW heredado;
+```
+
+**Leyenda**
+
+| Símbolo | Significado |
+|---|---|
+| Flecha continua `A → B` | A usa a B. La dependencia va hacia la capa inferior o hacia un puerto del dominio |
+| Flecha punteada `A ⇢ B` con "implementa" | A implementa el contrato que B define (inversión de dependencias, ADR-01 y ADR-02) |
+| Flecha punteada con "define el contrato de" / "validado contra" | Relación entre la especificación OpenAPI, el puerto y los adaptadores que se prueban contra ella |
+| Hexágono (fondo amarillo) | Puerto definido por el dominio |
+| Fondo azul | Módulo nuevo o refinado en esta iteración |
+| Fondo gris | Módulo heredado de las Iteraciones 1 a 3 |
+| Etiquetas P1, S1, P4, D1, T1, M2, OBS1 | Driver que sostiene el módulo |
+
+**Qué cambia respecto de la Iteración 3**
+
+- `TareaPort` evoluciona a `TaskQueuePort`, con claim, lease, heartbeat y liberación explícita (ADR-16). Es el punto de salida hacia un broker si se cumplen los disparadores definidos.
+- Se agregan el reaper, el gestor de apagado suave y los endpoints de salud (ADR-16, ADR-19).
+- Se agrega el módulo de localización y los catálogos del servidor (ADR-20).
+- Se agregan las vistas analíticas con seudonimización HMAC (ADR-17) y la instrumentación OpenTelemetry (ADR-21).
+- **Puertos propuestos por mí:** `PseudonymizerPort` y `TelemetryPort` no figuran en el documento; los agregué para que Aplicación y Dominio no dependan de librerías concretas y se respete la regla de dependencias estricta. Se pueden sacar sin afectar al resto.
+
+---
+
+## Vista 2A · Componentes y conectores: datos multirregión, workers y analítica
+
+```mermaid
+---
+title: Vista de componentes y conectores (runtime) · Datos multirregión, workers y analítica · Trotamundos · Iteración 4
+---
+flowchart LR
+    USR["Usuarios web y móvil"]
+    GLB["Balanceador global<br/>health checks, TTL de DNS ≤ 30 s"]
+    FC["Controlador de failover<br/>promoción y fencing"]
+    SEC["Gestor de secretos<br/>pepper HMAC y claves"]
+    DAT["Equipo de datos"]
+    PRO["Proveedores externos"]
+
+    subgraph REA["Región A · escritora"]
+        subgraph APA["Aplicación activa · sin estado"]
+            APIA["API y casos de uso"]
+            WA["Workers<br/>claim, heartbeat, reaper, bulkheads"]
+            CBA["Circuit breaker + adaptadores"]
+        end
+        PRIM[("PostgreSQL primario<br/>Multi-AZ síncrono<br/>tabla tasks particionada")]
+        REPA[("Réplica regional de lectura")]
+        ANA[("Réplica analítica dedicada<br/>analytics_views")]
+    end
+
+    subgraph REB["Región B · en espera para escritura"]
+        subgraph APB["Aplicación activa · sin estado"]
+            APIB["API y casos de uso"]
+            WB["Workers<br/>inactivos mientras la base no es escribible"]
+        end
+        REPB[("Réplica entre regiones<br/>de recuperación")]
+        REPBL[("Réplica regional de lectura")]
+    end
+
+    OTEL["Colector OpenTelemetry<br/>y alertas por SLO"]
+
+    USR -->|"HTTPS"| GLB
+    GLB -->|"tráfico regional"| APIA
+    GLB -->|"tráfico regional"| APIB
+    GLB -. "health checks" .-> FC
+    FC -. "promueve réplica y aplica fencing" .-> REPB
+    FC -. "primario anterior: solo lectura y fuera del balanceador" .-> PRIM
+
+    APIA -->|"lecturas"| REPA
+    APIA -->|"escrituras"| PRIM
+    APIB -->|"lecturas"| REPBL
+    APIB -->|"escrituras de regiones secundarias"| PRIM
+
+    WA <==>|"claim SKIP LOCKED<br/>heartbeat y cierre"| PRIM
+    WB -. "consulta pg_is_in_recovery<br/>no reclama si es réplica" .-> REPB
+    WA --> CBA
+    CBA -->|"solicitud / respuesta"| PRO
+
+    PRIM ==>|"WAL síncrono intra-región"| REPA
+    PRIM ==>|"WAL asíncrono<br/>RPO ≤ 5 s"| REPB
+    PRIM ==>|"WAL asíncrono<br/>atraso tolerado"| ANA
+    REPB ==>|"replicación en cascada"| REPBL
+
+    DAT -->|"SQL solo lectura<br/>data_analytics_user"| ANA
+    SEC -->|"entrega pepper al seudonimizador"| ANA
+
+    APIA -. "métricas, trazas, logs" .-> OTEL
+    WA -. "trace_id propagado en la tabla de tareas" .-> OTEL
+    APIB -. "métricas, trazas, logs" .-> OTEL
+    GLB -. "sondas sintéticas multirregión" .-> OTEL
+
+    classDef nuevo fill:#e8f5e9,stroke:#2e7d32,color:#000;
+    classDef heredado fill:#f5f5f5,stroke:#777,color:#000;
+    class FC,WA,WB,ANA,REPB,OTEL nuevo;
+    class APIA,APIB,CBA,PRIM,REPA,REPBL,GLB,SEC,PRO heredado;
+```
+
+**Leyenda**
+
+| Conector | Significado |
+|---|---|
+| Flecha continua | Llamada síncrona (solicitud / respuesta) |
+| Flecha gruesa `==>` con "claim" | Intercambio transaccional a través de la tabla `tasks`, con lease |
+| Flecha gruesa `==>` con "WAL" | Replicación de datos por streaming; se indica si es síncrona o asíncrona |
+| Flecha punteada | Control, observación o ruta condicional (failover, telemetría, consulta de estado de la base) |
+| Cilindro | Almacén de datos |
+| Subgrafo "Región" | Unidad de falla total (A1) |
+| Subgrafo "Aplicación" | Procesos sin estado que corren juntos en una región |
+| Fondo verde | Elemento nuevo o refinado en esta iteración |
+| Fondo gris | Elemento heredado de las Iteraciones 1 a 3 |
+
+| Componente | Responsabilidad | Decisión |
+|---|---|---|
+| Controlador de failover | Promover la réplica de la región sana y evitar un doble escritor con fencing | ADR-15 |
+| Workers con heartbeat y reaper | Reclamar tareas sin colisiones, extender el lease y recuperar tareas de workers caídos | ADR-16 |
+| Réplica analítica dedicada | Aislar CPU e I/O de las consultas pesadas; esquema `analytics_views` seudonimizado | ADR-17 |
+| Colector OpenTelemetry | Medir SLIs y alertar por consumo del presupuesto de error | ADR-21 |
+
+**Notas**
+
+- Los workers de la Región B corren pero no reclaman tareas hasta que la base local sea escribible, es decir, tras una promoción (ADR-15).
+- El estado del circuit breaker sigue siendo por instancia (ADR-07, ADR-16); por eso solo se dibuja en la Región A y sus métricas se agregan en el colector.
+- La réplica regional de lectura de la Región B se muestra en cascada desde la réplica entre regiones; el documento no define la topología exacta de esa réplica, es una suposición de este diagrama.
+
+---
+
+## Vista 2B · Componentes y conectores: entrega, contratos, Blue/Green, i18n y observabilidad
+
+```mermaid
+---
+title: Vista de componentes y conectores (runtime y entrega) · Contratos, Blue/Green, i18n y observabilidad · Trotamundos · Iteración 4
+---
+flowchart LR
+    DEV["Desarrollador"]
+
+    subgraph CI["GitHub Actions"]
+        PRJ["Jobs de Pull Request en paralelo<br/>lint del contrato, oasdiff,<br/>pruebas de contrato"]
+        NIG["Job nocturno cron<br/>validación de drift"]
+    end
+
+    REPO["Repositorio<br/>contracts/ y ADRs"]
+    MOCK["Mocks Prism<br/>y validación Schemathesis o Dredd"]
+    SBX["Sandboxes o grabaciones<br/>de proveedores"]
+    ISS["Issue y alerta de drift"]
+
+    subgraph BG["Despliegue Blue/Green"]
+        ORQ["Orquestador<br/>conmutación progresiva 5 → 50 → 100 %"]
+        LB["Balanceador<br/>pesos por entorno"]
+        subgraph BLU["Entorno Blue · versión actual"]
+            APB["API y casos de uso"]
+            WKB["Workers<br/>SIGTERM: dejan de reclamar,<br/>30 s de gracia, liberan tareas"]
+        end
+        subgraph GRE["Entorno Green · versión nueva"]
+            APG["API y casos de uso<br/>probes liveness y readiness"]
+            WKG["Workers<br/>retoman tareas liberadas"]
+        end
+    end
+
+    DB[("PostgreSQL<br/>esquema Expand-Contract<br/>tabla tasks con leases")]
+
+    subgraph I18["Localización"]
+        CDN["CDN<br/>GET /i18n/locale.json versionado por hash"]
+        CLI["Clientes web y móvil<br/>ICU, Intl, fallback"]
+    end
+
+    OTEL["Colector OpenTelemetry"]
+    DASH["Tablero de SLIs y alertas por SLO"]
+
+    DEV -->|"Pull Request"| REPO
+    REPO -->|"dispara"| PRJ
+    PRJ -->|"pruebas de contrato"| MOCK
+    PRJ -. "contrato roto: bloquea el merge" .-> REPO
+    NIG -->|"respuestas reales vs especificación"| SBX
+    NIG -. "drift detectado" .-> ISS
+    REPO -->|"merge aprobado"| ORQ
+
+    ORQ -->|"ajusta pesos"| LB
+    ORQ -->|"consulta readiness"| APG
+    ORQ -. "rollback automático ≤ 5 min" .-> LB
+    LB --> APB
+    LB --> APG
+    APB --> DB
+    APG --> DB
+    WKB <==>|"claim, lease y liberación"| DB
+    WKG <==>|"claim, lease y liberación"| DB
+
+    CLI -->|"HTTPS GET"| CDN
+    CLI -->|"API"| LB
+
+    APB -. "telemetría" .-> OTEL
+    APG -. "telemetría" .-> OTEL
+    WKB -. "telemetría" .-> OTEL
+    WKG -. "telemetría" .-> OTEL
+    OTEL --> DASH
+    DASH -. "tasa de errores o readiness degradadas" .-> ORQ
+
+    classDef nuevo fill:#e8f5e9,stroke:#2e7d32,color:#000;
+    class PRJ,NIG,MOCK,SBX,ORQ,LB,WKB,WKG,APG,CDN,CLI,OTEL,DASH,ISS nuevo;
+```
+
+**Leyenda**
+
+| Conector | Significado |
+|---|---|
+| Flecha continua | Llamada o flujo síncrono |
+| Flecha gruesa `==>` | Intercambio transaccional con la tabla de tareas |
+| Flecha punteada | Evento de control, alerta o ruta condicional (bloqueo de merge, drift, rollback, telemetría) |
+| Cilindro | Almacén de datos |
+| Subgrafo | Agrupación lógica: pipeline, estrategia de despliegue, entorno o mecanismo de localización |
+| Fondo verde | Elemento nuevo en esta iteración |
+
+| Componente | Responsabilidad | Decisión |
+|---|---|---|
+| Jobs de PR (lint, oasdiff, pruebas de contrato) | Detectar incompatibilidades en ≤ 10 min y bloquear el merge | ADR-18 (T1) |
+| Job nocturno | Detectar drift de los proveedores contra su especificación | ADR-18 (T1) |
+| Orquestador y balanceador Blue/Green | Conmutar tráfico gradualmente y revertir ante degradación | ADR-19 (D1) |
+| Drenaje de workers por SIGTERM | Liberar tareas `PROCESSING → RETRY` para que Green las retome sin duplicar efectos | ADR-16, ADR-19 |
+| CDN y módulo i18n del cliente | Servir recursos de idioma versionados y formatear con `Intl` | ADR-20 (M2) |
+| Colector, tablero y alertas | Medir SLIs y alertar en ≤ 1 min; alimentar el rollback | ADR-21 (OBS1) |
+
+---
+
+## Vista 3 · Despliegue: multi-AZ, multirregión, analítica y entrega
+
+```mermaid
+---
+title: Vista de despliegue (asignación) · Multirregión con escritor único y failover · Trotamundos · Iteración 4
+---
+flowchart TB
+    USR["Usuarios<br/>navegador y app móvil"]
+    DNS["DNS global con health checks<br/>TTL ≤ 30 s"]
+    CDN["CDN<br/>estáticos y recursos i18n"]
+    EXT["Proveedores, agencia<br/>y servicios de correo"]
+    GHA["GitHub Actions<br/>CI y cron nocturno"]
+    DATAT["Equipo de datos<br/>acceso por rol restringido"]
+
+    subgraph REA["Región A · escritora"]
+        LBA["Balanceador regional<br/>Blue/Green"]
+        subgraph A1Z["Zona de disponibilidad 1"]
+            NA1["Nodo de aplicación<br/>API, workers, breakers,<br/>agente OTel"]
+            PGA1[("PostgreSQL primario<br/>puerto 5432")]
+        end
+        subgraph A2Z["Zona de disponibilidad 2"]
+            NA2["Nodo de aplicación<br/>mismo contenido, sin estado"]
+            PGA2[("Standby síncrono<br/>Multi-AZ")]
+            RLA[("Réplica regional de lectura<br/>PgBouncer")]
+        end
+        ANA[("Réplica analítica<br/>puerto 5433<br/>max_standby_streaming_delay alto")]
+        SMA["Gestor de secretos<br/>pepper y claves"]
+        FCA["Controlador de failover<br/>con fencing"]
+        OTA["Colector OpenTelemetry"]
+    end
+
+    subgraph REB["Región B · espera para escritura"]
+        LBB["Balanceador regional<br/>Blue/Green"]
+        subgraph B1Z["Zona de disponibilidad 1"]
+            NB1["Nodo de aplicación<br/>workers inactivos hasta la promoción"]
+            PGB1[("Réplica entre regiones<br/>candidata a primario")]
+        end
+        subgraph B2Z["Zona de disponibilidad 2"]
+            NB2["Nodo de aplicación<br/>mismo contenido, sin estado"]
+            RLB[("Réplica regional de lectura<br/>PgBouncer")]
+        end
+        SMB["Gestor de secretos<br/>réplica de claves"]
+        OTB["Colector OpenTelemetry"]
+    end
+
+    USR --> DNS
+    USR -->|"estáticos"| CDN
+    DNS --> LBA
+    DNS -. "failover automático" .-> LBB
+    LBA --> NA1
+    LBA --> NA2
+    LBB --> NB1
+    LBB --> NB2
+
+    NA1 -->|"escrituras y tareas"| PGA1
+    NA2 -->|"escrituras y tareas"| PGA1
+    NA1 -->|"lecturas"| RLA
+    NA2 -->|"lecturas"| RLA
+    NB1 -->|"escrituras de región secundaria"| PGA1
+    NB2 -->|"escrituras de región secundaria"| PGA1
+    NB1 -->|"lecturas"| RLB
+    NB2 -->|"lecturas"| RLB
+
+    PGA1 ==>|"replicación síncrona"| PGA2
+    PGA2 ==> RLA
+    PGA1 ==>|"replicación asíncrona<br/>RPO ≤ 5 s"| PGB1
+    PGA1 ==>|"replicación asíncrona<br/>atraso tolerado"| ANA
+    PGB1 ==> RLB
+
+    DATAT -->|"SQL de solo lectura<br/>analytics_views"| ANA
+    SMA -. "replica claves antes de activarlas" .-> SMB
+    FCA -. "health checks y promoción" .-> PGB1
+    FCA -. "fencing del primario anterior" .-> PGA1
+    DNS -. "estado de región" .-> FCA
+
+    NA1 <-->|"llamadas salientes"| EXT
+    NB1 <-->|"llamadas salientes"| EXT
+    GHA -->|"despliegue Blue/Green"| LBA
+    GHA -->|"despliegue Blue/Green"| LBB
+    GHA -. "contratos nocturnos" .-> EXT
+
+    NA1 -. "telemetría" .-> OTA
+    NB1 -. "telemetría" .-> OTB
+
+    classDef nuevo fill:#e8f5e9,stroke:#2e7d32,color:#000;
+    classDef heredado fill:#f5f5f5,stroke:#777,color:#000;
+    class ANA,FCA,SMB,OTA,OTB,GHA,PGB1,PGA2 nuevo;
+    class LBA,LBB,NA1,NA2,NB1,NB2,PGA1,RLA,RLB,SMA,DNS,CDN,EXT heredado;
+```
+
+**Leyenda**
+
+| Símbolo | Significado |
+|---|---|
+| Subgrafo "Región" | Unidad de falla total (A1) |
+| Subgrafo "Zona de disponibilidad" | Unidad de falla parcial; la capa de aplicación se replica en al menos dos zonas |
+| Flecha continua | Tráfico de solicitudes y de datos |
+| Flecha gruesa `==>` | Replicación de datos (síncrona dentro de la región, asíncrona entre regiones y hacia analítica) |
+| Flecha punteada | Control, failover, replicación de secretos, telemetría o canal que solo corre de noche |
+| Cilindro | Nodo de almacenamiento |
+| Fondo verde | Elemento nuevo o con refinamiento relevante en esta iteración |
+| Fondo gris | Elemento heredado de las Iteraciones 1 a 3 |
+
+**Cómo el despliegue cubre los drivers**
+
+| Driver | Mecanismo en este diagrama |
+|---|---|
+| A1 · Caída de región | DNS con health checks y TTL ≤ 30 s; el controlador de failover promueve la réplica de la Región B y aplica fencing al primario anterior (RTO ≤ 3 min, RPO ≤ 5 s) |
+| P1 / S1 · Ingesta | Workers en ambas regiones, activos solo donde la base es escribible; claim con lease sobre el primario |
+| P4 · Analítica | Réplica dedicada con puerto propio, rol restringido y atraso tolerado; sin carga sobre el primario |
+| D1 · Despliegue | Balanceadores regionales con Blue/Green y drenaje de workers |
+| T1 · Contratos | GitHub Actions valida en cada PR y de noche contra sandboxes |
+| OBS1 · Observabilidad | Colector por región con sondas sintéticas y alertas por SLO |
+
+**Suposiciones de este diagrama**
+
+- El controlador de failover y el gestor de secretos se dibujan en la Región A por claridad; en producción deberían tener presencia en ambas regiones, porque un controlador que vive solo en la región caída no puede promover nada. El documento no define su ubicación.
+- La réplica analítica se ubica en la Región A porque replica desde el primario; el documento no fija su región.
+
+---
+
+## Vista de comportamiento · Failover de región con fencing
+
+```mermaid
+sequenceDiagram
+    participant DNS as Balanceador global
+    participant FC as Controlador de failover
+    participant PA as Primario Región A
+    participant PB as Réplica Región B
+    participant WB as Workers Región B
+    participant APP as Aplicación Región B
+
+    DNS->>FC: health check fallido de Región A
+    FC->>FC: confirma la falla con sondas sintéticas
+    FC->>PA: fencing: solo lectura y fuera del balanceador
+    Note over PA: Si la región no responde,<br/>el fencing se aplica al recuperarse
+    FC->>PB: promover a primario
+    PB-->>FC: promoción completada
+    DNS->>APP: redirige el tráfico a Región B
+    WB->>PB: pg_is_in_recovery() devuelve false
+    WB->>PB: reclama tareas y retoma el trabajo
+    Note over PB,WB: Datos de la ventana de RPO:<br/>reingesta idempotente y reenvío desde la base local móvil
+```
+
+**Leyenda:** las flechas continuas son llamadas o comandos; las flechas punteadas son respuestas. Las notas explican decisiones de ADR-15 (fencing, RPO) y ADR-13 y ADR-11 (recuperación de datos). El presupuesto objetivo de toda la secuencia es RTO ≤ 3 min.
+
+---
+
+## Vista de comportamiento · Ciclo de vida de una tarea con lease
+
+```mermaid
+stateDiagram-v2
+    [*] --> PENDING: receptor o sondeo registra la tarea<br/>con idempotency_key
+    PENDING --> PROCESSING: worker reclama con SKIP LOCKED<br/>lease de 60 s
+    RETRY --> PROCESSING: worker reclama cuando next_run_at vence
+    PROCESSING --> PROCESSING: heartbeat cada 10 s<br/>extiende el lease
+    PROCESSING --> DONE: handler idempotente completado
+    PROCESSING --> RETRY: error, lease vencido detectado<br/>por el reaper, o liberación por SIGTERM
+    RETRY --> FAILED: se supera max_attempts<br/>dead-letter y alerta
+    DONE --> [*]: purga a los 7 días
+    FAILED --> [*]: intervención manual
+```
+
+**Leyenda:** cada recuadro es un estado de la columna `status` de la tabla `tasks`; las flechas son transiciones y el texto indica el evento que la dispara. Esta vista reemplaza el diagrama de estados de la Iteración 2, que no incluía `RETRY` ni lease.
+
 ## Paso 7 · Verificación y refinamiento
 
 Los criterios se medirán sobre el prototipo o en pruebas de ingeniería; hasta entonces su estado es *pendiente*.
