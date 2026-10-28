@@ -4,7 +4,11 @@ Cinco decisiones arquitectónicas salen de esta iteración. Todas figuran como a
 
 ### ADR-01 · Arquitectura en capas con dependencias estrictas
 
-**Estado:** Aceptada
+---
+status: accepted
+decision-makers: [Barragan, Esteban - Keegan, Ian - Tome, Micaela Luana - Tunesi, Lucia]
+consulted: [Catedra de Ing. Software]
+---
 
 #### Contexto y planteamiento del problema
 
@@ -85,8 +89,11 @@ Se verifica en la revisión de dependencias entre paquetes (el dominio no import
 <a id="adr-02"></a>
 
 ### ADR-02 · Puerto `ProviderPort` con adaptadores y modelo canónico
-
-**Estado:** Aceptada
+-----
+status: accepted
+decision-makers: [Barragan, Esteban - Keegan, Ian - Tome, Micaela Luana - Tunesi, Lucia]
+consulted: [Catedra de Ing. Software]
+---
 
 #### Contexto y planteamiento del problema
 
@@ -141,8 +148,11 @@ Agregar un proveedor de prueba solo con un adaptador nuevo, sin cambios en domin
 <a id="adr-03"></a>
 
 ### ADR-03 · Multi-AZ y multirregión con failover automático
-
-**Estado:** Aceptada
+---
+status: accepted
+decision-makers: [Barragan, Esteban - Keegan, Ian - Tome, Micaela Luana - Tunesi, Lucia]
+consulted: [Catedra de Ing. Software]
+---
 
 #### Contexto y planteamiento del problema
 
@@ -198,7 +208,11 @@ Simular la caída de una región: el tráfico pasa a otra y no hay pérdida de d
 
 ### ADR-04 · Absorción de picos con autoescalado, caché y cola de ingesta
 
-**Estado:** Aceptada
+---
+status: accepted
+decision-makers: [Barragan, Esteban - Keegan, Ian - Tome, Micaela Luana - Tunesi, Lucia]
+consulted: [Catedra de Ing. Software]
+---
 
 #### Contexto y planteamiento del problema
 
@@ -261,11 +275,15 @@ Prueba de carga con ráfaga de consultas y actualizaciones: no se pierden actual
 
 ### ADR-05 · La agencia preferida como un proveedor más
 
-**Estado:** Aceptada
+---
+status: accepted
+decision-makers: [Barragan, Esteban - Keegan, Ian - Tome, Micaela Luana - Tunesi, Lucia]
+consulted: [Catedra de Ing. Software]
+---
 
 #### Contexto y planteamiento del problema
 
-El requerimiento RF-06 pide resolver problemas con la agencia preferida del usuario. ¿Modelamos la agencia como un caso especial o como un proveedor más?
+El requerimiento RF-06 pide resolver problemas con la agencia preferida del usuario. 
 
 #### Factores de decisión
 
@@ -311,6 +329,12 @@ La agencia se integra con un adaptador de `ProviderPort`, sin cambios en dominio
 ## ADRs iteracion 2
 
 ### ADR-06 · Pipeline de ingesta con tabla de tareas y workers locales
+
+---
+status: accepted
+decision-makers: [Barragan, Esteban - Keegan, Ian - Tome, Micaela Luana - Tunesi, Lucia]
+consulted: [Catedra de Ing. Software]
+---
 
 #### Contexto y planteamiento del problema
 
@@ -371,6 +395,12 @@ Cola distribuida con brokers dedicados.
 
 #### Contexto y planteamiento del problema
 
+---
+status: accepted
+decision-makers: [Barragan, Esteban - Keegan, Ian - Tome, Micaela Luana - Tunesi, Lucia]
+consulted: [Catedra de Ing. Software]
+---
+
 Los terceros (aerolíneas, hoteles, proveedores de correo) pueden caerse o responder lento, y el panel debe seguir disponible. A2 exige que el 100 % de las lecturas del panel se sigan sirviendo si un proveedor cae o responde lento. Esta decisión se apoya en el `ProviderPort` del ADR-02.
 
 #### Factores de decisión
@@ -412,6 +442,11 @@ Corte por tiempo límite con reintentos inmediatos.
 ---
 
 ### ADR-08 · Cifrado simétrico de aplicación (AES-256) para credenciales de correo
+---
+status: accepted
+decision-makers: [Barragan, Esteban - Keegan, Ian - Tome, Micaela Luana - Tunesi, Lucia]
+consulted: [Catedra de Ing. Software]
+---
 
 #### Contexto y planteamiento del problema
 
@@ -465,6 +500,11 @@ Infraestructura externa para secretos y cifrado por sobre.
 ### ADRs Iteracion 3
 
 ### ADR-09 · Resumen JSONB precalculado con control optimista y lectura desde réplica regional
+---
+status: accepted
+decision-makers: [Barragan, Esteban - Keegan, Ian - Tome, Micaela Luana - Tunesi, Lucia]
+consulted: [Catedra de Ing. Software]
+---
 
 #### Context and Problem Statement
 
@@ -501,6 +541,11 @@ Si la caché local no alcanza P2, se reevalúa la caché distribuida de la Opci�
 ---
 
 ### ADR-10 · Itinerarios compartidos restringidos a destinatarios designados
+---
+status: accepted
+decision-makers: [Barragan, Esteban - Keegan, Ian - Tome, Micaela Luana - Tunesi, Lucia]
+consulted: [Catedra de Ing. Software]
+---
 
 #### Context and Problem Statement
 
@@ -533,9 +578,12 @@ Tests de autorización (token ajeno, email distinto, enlace revocado o vencido) 
 
 ### ADR-11 · Base local cifrada en la app móvil y sincronización delta
 
-- **Status:** Accepted
-- **Date:** 2026-10-27
-- **Deciders:** Equipo de Arquitectura Trotamundos
+---
+status: accepted
+decision-makers: [Barragan, Esteban - Keegan, Ian - Tome, Micaela Luana - Tunesi, Lucia]
+consulted: [Catedra de Ing. Software]
+---
+
 
 #### Context and Problem Statement
 
@@ -566,6 +614,12 @@ Pruebas de sincronización con cortes de red, borrados y ediciones concurrentes;
 ---
 
 ### ADR-12 · `AgencyServicePort` con adaptador resiliente y reintentos asíncronos
+---
+status: accepted
+decision-makers: [Barragan, Esteban - Keegan, Ian - Tome, Micaela Luana - Tunesi, Lucia]
+consulted: [Catedra de Ing. Software]
+---
+
 
 #### Context and Problem Statement
 
@@ -597,6 +651,12 @@ Fault injection con agencia caída: 100 % de solicitudes encoladas y ticket emit
 ---
 
 ### ADR-13 · Agrupación automática en viajes y precedencia manual vs proveedor
+---
+status: accepted
+decision-makers: [Barragan, Esteban - Keegan, Ian - Tome, Micaela Luana - Tunesi, Lucia]
+consulted: [Catedra de Ing. Software]
+---
+
 
 #### Context and Problem Statement
 
@@ -629,6 +689,12 @@ Tests de dominio con casos de solapamiento, múltiples candidatos, eventos dupli
 
 ### ADR-14 · Filtrado y whitelists de correo previos al parsing
 
+---
+status: accepted
+decision-makers: [Barragan, Esteban - Keegan, Ian - Tome, Micaela Luana - Tunesi, Lucia]
+consulted: [Catedra de Ing. Software]
+---
+
 #### Context and Problem Statement
 
 RF-08 pide filtros y listas de remitentes seguros. Escanear y almacenar correo irrelevante es un riesgo de privacidad (SEC1) y un costo para P5.
@@ -658,9 +724,12 @@ Buzón de prueba con remitentes permitidos, falsificados y no listados: ningún 
 
 ## ADRS iteracion 4
 
-## Registros de Decisiones Arquitectónicas (MADR)
-
 ### ADR-15 · Datos multirregión con escritor único, réplica entre regiones y failover con fencing
+---
+status: accepted
+decision-makers: [Barragan, Esteban - Keegan, Ian - Tome, Micaela Luana - Tunesi, Lucia]
+consulted: [Catedra de Ing. Software]
+---
 
 #### Context and Problem Statement
 
@@ -697,6 +766,12 @@ Los datos perdidos en la ventana de RPO se recuperan por reingesta idempotente d
 ---
 
 ### ADR-16 · Tabla de tareas con lease, claim concurrente seguro e idempotencia
+---
+status: accepted
+decision-makers: [Barragan, Esteban - Keegan, Ian - Tome, Micaela Luana - Tunesi, Lucia]
+consulted: [Catedra de Ing. Software]
+---
+
 
 #### Context and Problem Statement
 
@@ -728,6 +803,12 @@ Pruebas con N workers, caídas inyectadas y reinicios: 0 duplicados aplicados y 
 ---
 
 ### ADR-17 · Réplica analítica dedicada con gobernanza y seudonimización HMAC
+---
+status: accepted
+decision-makers: [Barragan, Esteban - Keegan, Ian - Tome, Micaela Luana - Tunesi, Lucia]
+consulted: [Catedra de Ing. Software]
+---
+
 
 #### Context and Problem Statement
 
@@ -759,6 +840,11 @@ Pruebas de permisos del rol de datos y prueba de carga combinada midiendo la deg
 ---
 
 ### ADR-18 · Pruebas de contrato OpenAPI en CI y verificación programada de drift
+---
+status: accepted
+decision-makers: [Barragan, Esteban - Keegan, Ian - Tome, Micaela Luana - Tunesi, Lucia]
+consulted: [Catedra de Ing. Software]
+---
 
 #### Context and Problem Statement
 
@@ -790,6 +876,11 @@ Cambios de contrato deliberados sobre un adaptador de prueba, midiendo el tiempo
 ---
 
 ### ADR-19 · Despliegue Blue/Green con Expand-Contract y drenaje coordinado con leases
+---
+status: accepted
+decision-makers: [Barragan, Esteban - Keegan, Ian - Tome, Micaela Luana - Tunesi, Lucia]
+consulted: [Catedra de Ing. Software]
+---
 
 #### Context and Problem Statement
 
@@ -821,6 +912,12 @@ Despliegue con fallas inyectadas en Green: 0 requests fallidas, 0 tareas perdida
 ---
 
 ### ADR-20 · Localización con recursos JSON, formato nativo y tiempos con zona horaria
+---
+status: accepted
+decision-makers: [Barragan, Esteban - Keegan, Ian - Tome, Micaela Luana - Tunesi, Lucia]
+consulted: [Catedra de Ing. Software]
+---
+
 
 #### Context and Problem Statement
 
@@ -852,6 +949,11 @@ Alta cronometrada de un idioma de prueba y pruebas de visualización de horarios
 ---
 
 ### ADR-21 · Observabilidad con OpenTelemetry y alertas por SLO
+---
+status: accepted
+decision-makers: [Barragan, Esteban - Keegan, Ian - Tome, Micaela Luana - Tunesi, Lucia]
+consulted: [Catedra de Ing. Software]
+---
 
 #### Context and Problem Statement
 
@@ -889,6 +991,12 @@ Incidentes inyectados (proveedor lento, región caída, cola atrasada) disparan 
 - **ADR-12:** sin cambios; sus estados se notifican por ADR-24.
 
 ### ADR-22 · Acceso a buzones de correo por OAuth 2.0 con scopes de solo lectura
+---
+status: accepted
+decision-makers: [Barragan, Esteban - Keegan, Ian - Tome, Micaela Luana - Tunesi, Lucia]
+consulted: [Catedra de Ing. Software]
+---
+
 
 #### Context and Problem Statement
 
@@ -920,6 +1028,12 @@ Escaneo de la base sin contraseñas, prueba de revocación (≤ 1 min), prueba d
 ---
 
 ### ADR-23 · Cifrado AES-256-GCM con claves versionadas y rotación en segundo plano
+---
+status: accepted
+decision-makers: [Barragan, Esteban - Keegan, Ian - Tome, Micaela Luana - Tunesi, Lucia]
+consulted: [Catedra de Ing. Software]
+---
+
 
 #### Context and Problem Statement
 
@@ -951,6 +1065,12 @@ Rotación de prueba con carga activa: 0 errores de descifrado y 100 % de filas e
 ---
 
 ### ADR-24 · Notificaciones mediante outbox transaccional sobre la tabla de tareas
+---
+status: accepted
+decision-makers: [Barragan, Esteban - Keegan, Ian - Tome, Micaela Luana - Tunesi, Lucia]
+consulted: [Catedra de Ing. Software]
+---
+
 
 #### Context and Problem Statement
 
@@ -982,6 +1102,11 @@ Prueba de carga y fault injection en el canal de push: p95 ≤ 60 s y 0 duplicad
 ---
 
 ### ADR-25 · Archivado incremental con estado explícito y sincronización delta
+---
+status: accepted
+decision-makers: [Barragan, Esteban - Keegan, Ian - Tome, Micaela Luana - Tunesi, Lucia]
+consulted: [Catedra de Ing. Software]
+---
 
 #### Context and Problem Statement
 
@@ -1014,6 +1139,12 @@ Dataset sintético grande con ediciones concurrentes: archivado ≤ gracia + 15 
 ---
 
 ### ADR-26 · Tarjeta social sanitizada por lista blanca, convive con itinerarios compartidos con destinatario designado
+---
+status: accepted
+decision-makers: [Barragan, Esteban - Keegan, Ian - Tome, Micaela Luana - Tunesi, Lucia]
+consulted: [Catedra de Ing. Software]
+---
+
 
 #### Context and Problem Statement
 
@@ -1046,6 +1177,11 @@ Prueba de propiedades sobre la serialización (sin nombres, PNR, emails ni asien
 
 ### ADR-27 · Requerimientos avanzados fuera del prototipo, con puntos de extensión
 
+---
+status: accepted
+decision-makers: [Barragan, Esteban - Keegan, Ian - Tome, Micaela Luana - Tunesi, Lucia]
+consulted: [Catedra de Ing. Software]
+---
 
 #### Context and Problem Statement
 
