@@ -880,15 +880,13 @@ Chosen option: **3**.
 
 Incidentes inyectados (proveedor lento, región caída, cola atrasada) disparan alerta en ≤ 1 min.
 
-## iteracion 5
+## ADRs iteracion 5
 
 ## Modificaciones a ADRs anteriores
 
 - **ADR-08:** estado *Accepted, parcialmente reemplazada por ADR-23* (cifrado, clave y rotación).
 - **ADR-16:** el orden de prioridad y los tipos de tarea se actualizan según ADR-24 y ADR-25.
 - **ADR-12:** sin cambios; sus estados se notifican por ADR-24.
-
-## Registros de Decisiones Arquitectónicas (MADR)
 
 ### ADR-22 · Acceso a buzones de correo por OAuth 2.0 con scopes de solo lectura
 
