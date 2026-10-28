@@ -204,4 +204,4 @@ Los criterios se medirán sobre el prototipo o en pruebas de ingeniería; hasta 
 Pendientes que pasan a la Iteración 5: autenticación y acceso a buzones por OAuth, gestión y rotación de claves, notificaciones (RF-07), archivado y redes sociales.
 
 ---
-[Ver documentacion ADRs](https://github.com/ltunesi-lt/TpFinalIng/wiki/ADRs-proyecto)
+[Ver documentacion ADRs](https://github.com/ltunesi-lt/TpFinalIng/wiki/ADRs-proyecto#adrs-iteracion-4)
