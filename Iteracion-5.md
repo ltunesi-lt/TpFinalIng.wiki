@@ -2,7 +2,7 @@
 
 ## Paso 1 · Confirmar información de requerimientos
 
-Esta iteración cierra los pendientes que la Iteración 4 trasladó a la 5 (acceso a buzones por OAuth, gestión y rotación de claves, notificaciones RF-07, archivado y redes sociales) y cumple la referencia anticipada de la Iteración 3 al ADR-24 (notificaciones). La numeración de ADRs continúa desde el ADR-21. Los requerimientos avanzados (recomendador, chatbot) quedan fuera del alcance actual (ADR-27).
+Esta iteración cierra los pendientes que la Iteración 4 trasladó a la 5 (acceso a buzones por OAuth, gestión y rotación de claves, notificaciones RF-07, archivado y redes sociales) y cumple la referencia anticipada de la Iteración 3 al ADR-24 (notificaciones). La numeración de ADRs continúa desde el ADR-21. Los requerimientos avanzados (recomendador, chatbot) quedan fuera del alcance actual (ADR-27).Los drivers en este caso estan guiados por evoluciones y pendientes de drivers de otras iteraciones
 
 | ID | Requerimiento | Origen | Driver | Tratamiento en la Iteración 5 |
 |---|---|---|---|---|
