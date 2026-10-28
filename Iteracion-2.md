@@ -419,4 +419,4 @@ Pendientes de la iteración:
 - RF-03 se optimiza en la Iteración 3 (columna JSON resumen).
 
 ---
-[Ver documentacion ADRs](hhttps://github.com/ltunesi-lt/TpFinalIng/wiki/ADRs-proyecto#adrs-iteracion-2)
+[Ver documentacion ADRs](https://github.com/ltunesi-lt/TpFinalIng/wiki/ADRs-proyecto#adrs-iteracion-2)
