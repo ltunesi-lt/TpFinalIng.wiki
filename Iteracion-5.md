@@ -621,4 +621,4 @@ Los criterios se medirán sobre el prototipo o en pruebas de ingeniería; hasta 
 - Elección definitiva del requerimiento avanzado (ADR-27).
 
 ---
-[Ver documentacion ADRS](https://github.com/ltunesi-lt/TpFinalIng/wiki/ADRs-proyecto)
+[Ver documentacion ADRS](https://github.com/ltunesi-lt/TpFinalIng/wiki/ADRs-proyecto#iteracion-5)
