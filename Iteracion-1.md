@@ -336,4 +336,4 @@ Refinamiento en las iteraciones siguientes:
 - Iteración 4: RF-10 (réplica de lectura, P4).
 
 
-[Ver documentacion de ADRs](https://github.com/ltunesi-lt/TpFinalIng/wiki/ADRs-proyecto)
+[Ver documentacion de ADRs](https://github.com/ltunesi-lt/TpFinalIng/wiki/ADRs-proyecto#adrs-de-la-iteraci%C3%B3n-1)
