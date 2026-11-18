@@ -467,42 +467,6 @@ flowchart TB
 
 ---
 
-## Vista de comportamiento · Consultar el detalle de un viaje
-
-```mermaid
-sequenceDiagram
-    actor U as Usuario
-    participant W as Widget de chat
-    participant G as API Gateway
-    participant C as ChatUseCase
-    participant R as Registro de acciones
-    participant T as TripQueryUseCase
-    participant D as Réplica de lectura
-
-    U->>W: "2"
-    W->>G: POST chat con message 2 y state MENU
-    G->>C: solicitud con user_id de la sesión
-    C->>R: busca la acción 2
-    R->>T: listar viajes del user_id (hasta 10)
-    T-->>R: viajes
-    R-->>C: ChatAction con ParamSpec trip_number y lista de viajes
-    C-->>W: lista numerada y pedido de número; state AWAITING_PARAMS con opts número a id
-    U->>W: "1"
-    W->>G: POST chat con message 1 y state AWAITING_PARAMS
-    G->>C: solicitud con user_id de la sesión
-    C->>R: valida el parámetro contra ParamSpec y traduce el número a id con state.opts
-    R->>T: obtener viaje para user_id
-    T->>D: lee itinerary_summary
-    D-->>T: resumen del viaje
-    T-->>R: resumen
-    R-->>C: resultado
-    C-->>W: texto localizado, menú y state MENU
-```
-
-**Leyenda:** las flechas continuas son llamadas y las punteadas son respuestas. El caso de uso aplica la autorización con el `user_id` de la sesión: si el viaje no pertenece al usuario, responde como si no existiera y el chat muestra un mensaje de error localizado y vuelve al menú.
-
----
-
 ## Paso 7 · Verificación y refinamiento
 
 Los criterios se medirán sobre el prototipo o en pruebas de ingeniería; hasta entonces su estado es *pendiente*.
