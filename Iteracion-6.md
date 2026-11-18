@@ -207,7 +207,7 @@ stateDiagram-v2
 
 ```json
 {
-  "reply": "Tu viaje a Brasil se encuentra activo y con los itinerarios al día en el sistema.",
+  "reply": "Tu viaje a Buenos Aires se encuentra activo y con los itinerarios al día en el sistema.",
   "escalated": false
 }
 ```
@@ -356,7 +356,7 @@ flowchart TB
 
 | Driver / Criterio | Cómo lo cubre el diseño | Criterio de verificación | Método | Estado |
 | --- | --- | --- | --- | --- |
-| **CHAT1 (prototipo)** | `POST /api/chat` local sin dependencias externas de IA | Respuesta HTTP 200 inmediata en entorno local | Ejecución de `make run` y `scripts/demo_chat.sh` (`make demo`) | **Verificado** |
+| **CHAT1 (prototipo)** | `POST /api/chat` local sin dependencias externas de IA | Respuesta HTTP 200 inmediata en entorno local | Ejecución de `make run` y `scripts/demo_chat.sh` (`make demo`) | **Verificado funcionalmente (latencia p95 no medida en carga masiva)".** |
 | **Integración con `TripUsecase`** | `ChatUsecase` invoca `GetItinerarySummary(ctx, "trip-123")` y parsea el JSON | La respuesta de consulta de estado incluye el destino real del viaje precargado | `scripts/demo_chat.sh` (caso 2: validación semántica de `reply`) | **Verificado** |
 | **M2 (bilingüismo `es`/`en`)** | Resolución localizada en `ChatUsecase` según campo `lang` | Peticiones con `lang: "en"` devuelven respuesta en inglés y `lang: "es"` en español | `scripts/demo_chat.sh` (casos 1 y 4) | **Verificado** |
 | **Avanzado B (derivación `escalated`)** | Detección de palabras clave críticas (`cancelar`, `problema`, `urgente`, `grave`) | Devuelve `"escalated": true` e informa derivación a la agencia | `scripts/demo_chat.sh` (caso 3) | **Verificado (subconjunto textual)** |
