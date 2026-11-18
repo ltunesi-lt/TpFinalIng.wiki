@@ -1209,7 +1209,7 @@ Proposed: **3**, a confirmar por el equipo, que deberá elegir A o B para la ent
 Revisión del equipo antes de la entrega que incluya el módulo avanzado.
 
 ---
-# Trotamundos · ADRs Iteración 6 (corregidos, MADR)
+# ADRs Iteración 6 
 
 Versión corregida para que los ADR-27 a ADR-35 coincidan con la Iteración 6. Los cambios respecto de la versión anterior están marcados con **\[Corregido\]** o **\[Nuevo\]**.
 
@@ -1616,6 +1616,4 @@ Reabrir y eliminar este ADR (o marcarlo superseded) cuando se implemente el moto
 | Evolucionabilidad y mantenibilidad | 01, 02, 18, 21, 27 (superseded), 28, 29, 33, 35 |
 | Usabilidad e internacionalización | 11, 20, 24, 28, 35 |
 
-### Nota para la Iteración 6
 
-Para que el documento de la iteración quede alineado con estos ADRs, la Decisión A debe decir que las palabras clave son alcance exclusivo del prototipo (ADR-35) y no un atajo del sistema completo, y la tabla de "Decisiones previas que esta iteración refina" debe incluir ADR-20 y ADR-21 como refinados (por ADR-35 y ADR-32 respectivamente).
