@@ -374,4 +374,4 @@ flowchart TB
 
 ---
 
-
+[Ver documentacion ADRS](https://github.com/ltunesi-lt/TpFinalIng/wiki/ADRs-proyecto#adrs-iteracion-6)
