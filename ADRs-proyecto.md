@@ -1209,679 +1209,413 @@ Proposed: **3**, a confirmar por el equipo, que deberá elegir A o B para la ent
 Revisión del equipo antes de la entrega que incluya el módulo avanzado.
 
 ---
-## ADRs iteracion 6
+# Trotamundos · ADRs Iteración 6 (corregidos, MADR)
+
+Versión corregida para que los ADR-27 a ADR-35 coincidan con la Iteración 6. Los cambios respecto de la versión anterior están marcados con **\[Corregido\]** o **\[Nuevo\]**.
 
 ## Modificaciones a ADRs anteriores
 
-- **ADR-27:** estado *superseded by ADR-28*. Se elige la Opción B (asistente virtual); la Opción A (recomendador) sigue fuera del alcance. En el documento general de ADRs, el encabezado del ADR-27 debe decir `status: superseded by ADR-28` (antes figuraba `accepted` aunque el texto decía "Proposed: 3").
+- **ADR-27:** `status: superseded by ADR-28`. Se elige la Opción B (asistente virtual); la Opción A (recomendador) sigue fuera del alcance. En el documento general de ADRs, el encabezado del ADR-27 debe decir `status: superseded by ADR-28` (antes figuraba `accepted` aunque el texto decía "Proposed: 3").
 - **ADR-04:** refinado por ADR-31 (el chat pasa a ser la clase de tráfico de menor prioridad en el load shedding).
-- **ADR-12, ADR-20, ADR-21:** sin cambios; el chat los reutiliza (agencia como opción 6, catálogos `es`/`en`, telemetría sin contenido).
+- **ADR-12:** sin cambios; el chat lo reutiliza (agencia como opción 6).
+- **ADR-20:** **\[Corregido\]** refinado por ADR-35. El diseño objetivo reutiliza los catálogos es/en sin cambios; el prototipo resuelve es/en directamente en `ChatUsecase`, sin pasar por el módulo i18n.
+- **ADR-21:** **\[Corregido\]** refinado por ADR-32. Se agregan métricas del chat sin contenido (`chat.fallback_menu`, id de acción, resultado y latencia).
 
-### Supuestos de dimensionamiento usados en estos ADR (a validar en el prototipo)
+## Supuestos de dimensionamiento usados en estos ADR (a validar en el prototipo)
 
 | Supuesto | Valor | Fuente |
-|---|---|---|
+| --- | --- | --- |
 | Usuarios activos por semana | 2 M | Consigna |
 | Usuarios con el chat abierto en el pico de una disrupción | 5 % de 2 M = 100 000 | Supuesto del equipo |
 | Mensajes por usuario con el chat abierto | 4 por minuto (menú, parámetro, resultado) | Supuesto del equipo |
 | Carga pico del chat | 100 000 × 4 = 400 000 msg/min ≈ 6 700 req/s | Cálculo |
-| Carga normal del chat | 6 700 / 10 ≈ 670 req/s | Cálculo (supone que el pico es 10× lo normal); a validar con k6 |
-| Carga sobre las réplicas en el pico | Solo el mensaje de resultado toca la base (1 de cada 3 mensajes: menú, parámetro, resultado) ≈ 2 200 req/s | Cálculo; a validar con k6 |
+| Carga normal del chat | 6 700 / 10 ≈ 670 req/s | Cálculo (supone pico = 10× lo normal); a validar con k6 |
+| Carga sobre las réplicas en el pico | Solo el mensaje de resultado toca la base (1 de cada 3 mensajes) ≈ 2 200 req/s | Cálculo; a validar con k6 |
 | Carga de la prueba de CHAT3 | 10× la carga normal (≈ 6 700 req/s), más ráfaga S1; se prueba con k6 | Iteración 6, Paso 3 |
-| Tamaño máximo del `state` | < 1 KB; ≤ 10 viajes en las opciones | Iteración 6, ADR-30 |
+| Tamaño máximo del state | < 1 KB; ≤ 10 viajes en las opciones | Iteración 6, ADR-30 |
 
 ---
 
-### ADR-28 · Asistente virtual como menú numerado determinista
+## ADR-28 · Asistente virtual como menú numerado determinista
 
----
-status: accepted
-decision-makers: [Barragan, Esteban - Keegan, Ian - Tome, Micaela Luana - Tunesi, Lucia]
-consulted: [Catedra de Ing. Software]
----
+- status: accepted
+- decision-makers: \[Barragan, Esteban - Keegan, Ian - Tome, Micaela Luana - Tunesi, Lucia\]
+- consulted: \[Cátedra de Ing. Software\]
 
-#### Context and Problem Statement
+### Context and Problem Statement
 
 La consigna pide elegir al menos un módulo avanzado y el ADR-27 dejó la decisión propuesta. El chatbot (Opción B) debe actuar como primer nivel de soporte. El sistema tiene 15 M de cuentas, 2 M de usuarios activos por semana, maneja datos personales y debe sostener picos (S1). ¿Cómo interpreta el asistente lo que pide el usuario?
 
-#### Decision Drivers
+### Decision Drivers
 
 - CHAT1: menú y pedido de parámetros ≤ 300 ms (p95); acción de lectura ≤ 800 ms (p95).
 - SEC4: sin salida de datos personales a terceros; 0 accesos a recursos ajenos.
 - CHAT3: sin dependencias externas que fallen durante un pico (A2).
 - Verificabilidad: poder probar el 100 % de los caminos.
 
-#### Considered Options
+### Considered Options
 
 1. Modelo de lenguaje externo con llamado a funciones.
 2. Detección de intención por palabras clave sobre texto libre.
 3. Menú numerado con pedido de parámetros paso a paso.
 
-#### Decision Outcome
+### Decision Outcome
 
-Chosen option: **3**, porque cumple los cuatro factores sin sumar un proveedor externo y es totalmente determinista. El texto libre no se interpreta: cualquier mensaje que no sea una opción válida devuelve el menú. La Opción 1 se descarta por latencia de segundos, costo por mensaje y salida de datos del viaje hacia un tercero (más riesgo de inyección de instrucciones). La Opción 2 se descarta por falsos positivos y negativos, que en acciones con efecto (archivar, pedir ayuda) son inaceptables.
+Chosen option: **3**, porque cumple los cuatro factores sin sumar un proveedor externo y es totalmente determinista. En el diseño objetivo el texto libre no se interpreta: cualquier mensaje que no sea una opción válida devuelve el menú. La Opción 1 se descarta por latencia de segundos, costo por mensaje y salida de datos del viaje hacia un tercero (más riesgo de inyección de instrucciones). La Opción 2 se descarta por falsos positivos y negativos, que en acciones con efecto (archivar, pedir ayuda) son inaceptables.
 
-- **Good:** latencia muy baja y costo variable nulo; sin salida de datos personales; 100 % verificable con tests.
-- **Bad:** el usuario no puede pedir cosas con sus palabras; el bot resuelve menos casos que uno conversacional (ver ADR-33).
+**\[Corregido\]** La Opción 2 se implementa únicamente como alcance del prototipo (ADR-35), no como parte del diseño objetivo: en el sistema completo no hay atajos por palabras clave.
 
-#### Confirmation
+- Good: latencia muy baja y costo variable nulo; sin salida de datos personales; 100 % verificable con tests.
+- Bad: el usuario no puede pedir cosas con sus palabras; el bot resuelve menos casos que uno conversacional (ver ADR-33).
 
-Prueba de carga (k6) sobre `POST /api/v1/chat` y prueba de usabilidad con las opciones del catálogo: ≤ 3 interacciones por acción.
+### Confirmation
 
-#### More Information
+Prueba de carga (k6) sobre `POST /api/v1/chat` y prueba de usabilidad con las opciones del catálogo: ≤ 3 interacciones por acción. El prototipo se verifica con `make demo` (ADR-35).
 
-- Reabrir si más del 30 % de los mensajes de un mes no corresponden a ninguna opción válida (métrica `chat.fallback_menu`). La métrica cuenta solo los mensajes que no corresponden a ninguna opción válida en el paso actual; no cuenta la apertura del chat (`state` nulo) ni la opción `0`, para que el 30 % no se infle. El camino de evolución es exponer el registro de acciones (ADR-29) como herramientas de un modelo de lenguaje, sin cambiar los casos de uso.
-- Reemplaza al ADR-27. Relacionados: ADR-29, ADR-33.
+### More Information
+
+Reabrir si más del 30 % de los mensajes de un mes no corresponden a ninguna opción válida (métrica `chat.fallback_menu`). La métrica cuenta solo los mensajes que no corresponden a ninguna opción válida en el paso actual; no cuenta la apertura del chat (state nulo) ni la opción 0, para que el 30 % no se infle. El camino de evolución es exponer el registro de acciones (ADR-29) como herramientas de un modelo de lenguaje, sin cambiar los casos de uso.
+
+Reemplaza al ADR-27. Relacionados: ADR-29, ADR-30, ADR-33, ADR-35.
 
 ---
 
-### ADR-29 · Registro de acciones del chat sobre los casos de uso existentes
+## ADR-29 · Registro de acciones del chat sobre los casos de uso existentes
 
----
-status: accepted
-decision-makers: [Barragan, Esteban - Keegan, Ian - Tome, Micaela Luana - Tunesi, Lucia]
-consulted: [Catedra de Ing. Software]
----
+- status: accepted
+- decision-makers: \[Barragan, Esteban - Keegan, Ian - Tome, Micaela Luana - Tunesi, Lucia\]
+- consulted: \[Cátedra de Ing. Software\]
 
-#### Context and Problem Statement
+### Context and Problem Statement
 
 Cada opción del menú debe ejecutar funcionalidad que ya existe como endpoint (ADR-09, ADR-12, ADR-24, ADR-25). Hay que conectarlas sin duplicar reglas de negocio y sin abrir un camino que se salte la autorización.
 
-#### Decision Drivers
+### Decision Drivers
 
 - CHAT2: opción nueva en ≤ 1 día-persona, con 0 cambios en `ChatUseCase`.
 - SEC4: la identidad del usuario debe llegar a cada caso de uso.
 - Baja complejidad operativa de una startup.
 
-#### Considered Options
+### Considered Options
 
 1. El chat llama por HTTP a los endpoints REST propios.
 2. Registro declarativo de `ChatAction` que invoca los casos de uso dentro del mismo proceso.
 3. Microservicio de chat separado que llama al API.
 
-#### Decision Outcome
+### Decision Outcome
 
-Chosen option: **2**. Cada entrada define id, clave de etiqueta, `ParamSpec` y ejecutor; el ejecutor recibe el `user_id` de la sesión y llama al mismo caso de uso que usa el endpoint equivalente. En la acción 4 (archivar y desarchivar), el ejecutor lee en el servidor la `version` vigente del viaje justo antes de ejecutar (control optimista, ADR-09 y ADR-25); el `state` no la lleva. La Opción 1 obliga a reemitir la credencial del usuario hacia el propio API y suma un salto de red por acción. La Opción 3 agrega una superficie de autenticación entre servicios y más operación, sin un driver que la justifique.
+Chosen option: **2**. Cada entrada define `id`, clave de etiqueta, `ParamSpec` y ejecutor; el ejecutor recibe el `user_id` de la sesión y llama al mismo caso de uso que usa el endpoint equivalente (`TripQueryUseCase`, `TripCommandUseCase`, `NotificationUseCase`, `AgencySupportUseCase`). En la acción 4 (archivar y desarchivar), el ejecutor lee en el servidor la `version` vigente del viaje justo antes de ejecutar (control optimista, ADR-09 y ADR-25); el state no la lleva. La Opción 1 obliga a reemitir la credencial del usuario hacia el propio API y suma un salto de red por acción. La Opción 3 agrega una superficie de autenticación entre servicios y más operación, sin un driver que la justifique.
 
-- **Good:** una opción nueva es una entrada nueva; las reglas de negocio no se duplican; autorización idéntica a la del endpoint.
-- **Bad:** el registro queda atado al despliegue de la aplicación; los ejecutores deben mantenerse alineados con la firma de los casos de uso.
+**\[Corregido\]** En el prototipo (ADR-35) no existe el registro: `ChatUsecase` recibe `*TripUsecase` inyectado e invoca `GetItinerarySummary(ctx, "trip-123")`. Es el único caso de uso conectado.
 
-#### Confirmation
+- Good: una opción nueva es una entrada nueva; las reglas de negocio no se duplican; autorización idéntica a la del endpoint.
+- Bad: el registro queda atado al despliegue de la aplicación; los ejecutores deben mantenerse alineados con la firma de los casos de uso.
+
+### Confirmation
 
 Alta cronometrada de una opción de prueba (≤ 1 día-persona, 0 cambios en `ChatUseCase`). Tests de autorización por acción con `user_id` ajeno.
 
-#### More Information
+### More Information
 
-Si el chat necesitara escalar por separado de la API (disparador: el chat consume más del 20 % del CPU de los nodos en operación normal), se reevalúa la Opción 3. Relacionados: ADR-01, ADR-28, ADR-33.
-
----
-
-### ADR-30 · Estado del diálogo conservado por el cliente
+Si el chat necesitara escalar por separado de la API (disparador: el chat consume más del 20 % del CPU de los nodos en operación normal), se reevalúa la Opción 3. Relacionados: ADR-01, ADR-28, ADR-33, ADR-35.
 
 ---
-status: accepted
-decision-makers: [Barragan, Esteban - Keegan, Ian - Tome, Micaela Luana - Tunesi, Lucia]
-consulted: [Catedra de Ing. Software]
----
 
-#### Context and Problem Statement
+## ADR-30 · Estado del diálogo conservado por el cliente
+
+- status: accepted
+- decision-makers: \[Barragan, Esteban - Keegan, Ian - Tome, Micaela Luana - Tunesi, Lucia\]
+- consulted: \[Cátedra de Ing. Software\]
+
+### Context and Problem Statement
 
 El flujo "elegir opción y entregar parámetros" tiene varios pasos. Las capas de aplicación son sin estado y se replican en varias regiones (ADR-03, ADR-15). ¿Dónde vive el paso actual de la conversación?
 
-#### Decision Drivers
+### Decision Drivers
 
 - CHAT3 y A1: un diálogo debe sobrevivir a un failover o a un despliegue Blue/Green (ADR-19).
 - No escribir en el primario por cada mensaje durante un pico (S1): a ≈ 6 700 req/s, una escritura por mensaje sería carga innecesaria sobre el escritor único (ADR-15).
 - SEC4: el estado no puede ser un vector de escalamiento.
 
-#### Considered Options
+### Considered Options
 
 1. Estado en memoria de la instancia.
 2. Tabla `chat_sessions` en PostgreSQL.
 3. Estado devuelto al cliente y reenviado en cada mensaje.
 
-#### Decision Outcome
+### Decision Outcome
 
-Chosen option: **3**. El servidor responde con `state` (paso, acción, parámetros acumulados, opciones numeradas) de menos de 1 KB. El `state` no es una credencial: cada acción se autoriza de nuevo con el `user_id` de la sesión y los parámetros se revalidan con `ParamSpec`, por lo que un `state` alterado no da acceso a nada. La Opción 1 pierde el diálogo ante reinicio, Blue/Green o failover. La Opción 2 escribe en el primario en cada mensaje, justo en el momento de mayor carga.
+Chosen option: **3**. El servidor responde con `state` (paso, acción, parámetros acumulados, opciones numeradas) de menos de 1 KB. El state no es una credencial: cada acción se autoriza de nuevo con el `user_id` de la sesión y los parámetros se revalidan con `ParamSpec`, por lo que un state alterado no da acceso a nada. La Opción 1 pierde el diálogo ante reinicio, Blue/Green o failover. La Opción 2 escribe en el primario en cada mensaje, justo en el momento de mayor carga.
 
-El `state` guarda únicamente `{v, step, action, params, opts:[{n, id}], tries}`: el mapeo número → id de viaje, sin títulos (los títulos viajan en `reply`, no en el `state`). Una request con `state` nulo, vencido o malformado se trata como apertura del chat y devuelve el menú (200), sin revelar el motivo.
+El state guarda únicamente `{v, step, action, params, opts:[{n, id}], tries}`: el mapeo número → id de viaje, sin títulos (los títulos viajan en `reply`, no en el state). Una request con state nulo, vencido o malformado se trata como apertura del chat y devuelve el menú (200), sin revelar el motivo.
 
-- **Good:** cualquier instancia de cualquier región atiende el mensaje; carga nula sobre el escritor.
-- **Bad:** cada mensaje transporta hasta 1 KB; toda validación debe repetirse en el servidor; el usuario podría reutilizar un `state` viejo (aceptable para consultas y archivado: solo repite un paso que él mismo ya dio; la opción 6, que tiene efecto externo, se protege con idempotencia, ver ADR-33).
+**\[Corregido\]** En el prototipo (ADR-35) no hay state: cada `POST /api/chat` es autocontenida (`{message, lang}`) y se resuelve en un único turno.
 
-#### Confirmation
+- Good: cualquier instancia de cualquier región atiende el mensaje; carga nula sobre el escritor.
+- Bad: cada mensaje transporta hasta 1 KB; toda validación debe repetirse en el servidor; el usuario podría reutilizar un state viejo (aceptable para consultas y archivado: solo repite un paso que él mismo ya dio; la opción 6, que tiene efecto externo, se protege con idempotencia, ver ADR-33).
 
-Prueba con `state` manipulado (número de viaje ajeno, paso inexistente, acción distinta): 0 accesos indebidos. Game day de failover con conversaciones activas. Test unitario: `state` ≤ 1 KB con 10 viajes; `state` nulo o malformado devuelve el menú.
+### Confirmation
 
-#### More Information
+Prueba con state manipulado (número de viaje ajeno, paso inexistente, acción distinta): 0 accesos indebidos. Game day de failover con conversaciones activas. Test unitario: state ≤ 1 KB con 10 viajes; state nulo o malformado devuelve el menú.
 
-Reabrir si el `state` supera 1 KB sostenido o si se agregan acciones con confirmaciones que no deban poder repetirse (en ese caso, firmar el `state` con HMAC y un vencimiento corto). Relacionados: ADR-15, ADR-19, ADR-28.
+### More Information
 
----
-
-### ADR-31 · Aislamiento del chat: rate limiting por usuario, prioridad más baja en el load shedding y timeout por acción
+Reabrir si el state supera 1 KB sostenido o si se agregan acciones con confirmaciones que no deban poder repetirse (en ese caso, firmar el state con HMAC y un vencimiento corto). Relacionados: ADR-15, ADR-19, ADR-28, ADR-35.
 
 ---
-status: accepted
-decision-makers: [Barragan, Esteban - Keegan, Ian - Tome, Micaela Luana - Tunesi, Lucia]
-consulted: [Catedra de Ing. Software]
----
 
-#### Context and Problem Statement
+## ADR-31 · Aislamiento del chat: rate limiting por usuario, prioridad más baja en el load shedding y timeout por acción
+
+- status: accepted
+- decision-makers: \[Barragan, Esteban - Keegan, Ian - Tome, Micaela Luana - Tunesi, Lucia\]
+- consulted: \[Cátedra de Ing. Software\]
+
+### Context and Problem Statement
 
 En una disrupción masiva (S1) los usuarios abren el chat cuando el sistema está más cargado, y el chat comparte nodos y base con el panel y la ingesta. Con los supuestos de este documento, el chat aporta ≈ 6 700 req/s en el pico. Hay que evitar que degrade P2 o la ingesta.
 
-#### Decision Drivers
+### Decision Drivers
 
 - CHAT3: degradación del p95 del panel ≤ 5 % con el chat al 10× de su carga.
 - Reutilizar tácticas ya existentes (ADR-04, ADR-21).
 - Complejidad operativa acorde a una startup.
 
-#### Considered Options
+### Considered Options
 
 1. Sin tratamiento especial: el chat compite como cualquier tráfico.
 2. Rate limiting por usuario e IP, clase de menor prioridad en el load shedding del gateway y timeout por acción.
 3. Pool de nodos dedicado al chat con escalado propio.
 
-#### Decision Outcome
+### Decision Outcome
 
 Chosen option: **2**. Parámetros iniciales: 20 mensajes por minuto por usuario y 300 mensajes por minuto por IP (valor a validar: con NAT compartido un límite bajo bloquearía a usuarios legítimos), mensajes de hasta 500 caracteres. La opción 6 admite como máximo 3 solicitudes por viaje por hora. El deadline de la acción es de 2 s; para la opción 6 el intento síncrono tiene un tope de 1,5 s (menor que el timeout de 5 s del `AgencyAdapter`, ADR-12) y, al vencer, se encola `AGENCY_SUPPORT` y se devuelve el ticket provisional en lugar de un error. El chat es lo primero que se descarta ante sobrecarga: el gateway, que no dispone de los catálogos i18n, responde 503 con `Retry-After` y código `chat.busy`, y el cliente muestra el texto localizado que sugiere usar el panel (ADR-20). La Opción 1 permite que el chat degrade el panel. La Opción 3 aísla del todo pero suma infraestructura para una funcionalidad básica; queda como evolución.
 
-- **Good:** el chat se sacrifica antes que el panel y la ingesta; sin infraestructura nueva.
-- **Bad:** en el pico, parte de los usuarios no podrá usar el chat; el chat sigue compartiendo CPU y réplica con el panel hasta que el gateway lo descarte.
+**\[Corregido\]** En el prototipo (ADR-35) no se implementan rate limiting ni load shedding; solo existe el límite defensivo de 1 MB de body (`http.MaxBytesReader`).
 
-#### Confirmation
+- Good: el chat se sacrifica antes que el panel y la ingesta; sin infraestructura nueva.
+- Bad: en el pico, parte de los usuarios no podrá usar el chat; el chat sigue compartiendo CPU y réplica con el panel hasta que el gateway lo descarte.
+
+### Confirmation
 
 Prueba de carga combinada: chat al 10× más ráfaga S1; degradación del p95 del panel ≤ 5 % y el chat se descarta primero con 503 `chat.busy`. Con agencia lenta (> 1,5 s), el ticket provisional llega dentro de 2 s.
 
-#### More Information
+### More Information
 
-Reabrir si, aun con el descarte, la degradación del p95 del panel supera 5 % (pasar a la Opción 3). Refina el ADR-04. Los límites por IP y por viaje (opción 6) son valores iniciales a validar con k6. Relacionados: ADR-12, ADR-20, ADR-21, ADR-30.
-
----
-
-### ADR-32 · Privacidad del chat: logs y métricas sin contenido y validación estricta de entrada
+Reabrir si, aun con el descarte, la degradación del p95 del panel supera 5 % (pasar a la Opción 3). Refina el ADR-04. Los límites por IP y por viaje (opción 6) son valores iniciales a validar con k6. Relacionados: ADR-12, ADR-20, ADR-21, ADR-30, ADR-35.
 
 ---
-status: accepted
-decision-makers: [Barragan, Esteban - Keegan, Ian - Tome, Micaela Luana - Tunesi, Lucia]
-consulted: [Catedra de Ing. Software]
----
 
-#### Context and Problem Statement
+## ADR-32 · Privacidad del chat: logs y métricas sin contenido y validación estricta de entrada
+
+- status: accepted
+- decision-makers: \[Barragan, Esteban - Keegan, Ian - Tome, Micaela Luana - Tunesi, Lucia\]
+- consulted: \[Cátedra de Ing. Software\]
+
+### Context and Problem Statement
 
 El chat recibe texto libre del usuario, que puede contener nombres, códigos de reserva o datos de salud o de pago pegados por error. Si ese texto llega a los logs, la telemetría o un tercero, se rompe el principio de minimización que ya aplican ADR-14 y ADR-21.
 
-#### Decision Drivers
+### Decision Drivers
 
 - SEC4: 0 datos personales en logs y métricas del chat.
 - Poder operar y depurar el chat (CHAT1).
 - Reducir la superficie de entrada no confiable.
 
-#### Considered Options
+### Considered Options
 
 1. Registrar el mensaje completo para depurar.
 2. Registrar el mensaje con enmascarado automático de datos personales.
 3. Registrar solo id de acción, resultado y latencia; validar longitud y tipo antes del caso de uso.
 
-#### Decision Outcome
+### Decision Outcome
 
-Chosen option: **3**. El texto del usuario no se registra. Los parámetros se validan por tipo y longitud con `ParamSpec` antes de llegar al caso de uso; el único campo de texto libre es el mensaje de la opción 6, que viaja a la agencia y no a los logs. El gateway, el APM y el WAF tampoco registran el body de las requests al chat, y las respuestas de error nunca devuelven el texto del usuario. La Opción 1 contradice SEC4. La Opción 2 depende de detectar todos los patrones de datos personales y siempre deja falsos negativos.
+Chosen option: **3**. El texto del usuario no se registra. En el diseño objetivo, los parámetros se validan por tipo y longitud con `ParamSpec` antes de llegar al caso de uso; el único campo de texto libre es el mensaje de la opción 6, que viaja a la agencia y no a los logs, y los mensajes están limitados a 500 caracteres. El gateway, el APM y el WAF tampoco registran el body de las requests al chat, y las respuestas de error nunca devuelven el texto del usuario. La Opción 1 contradice SEC4. La Opción 2 depende de detectar todos los patrones de datos personales y siempre deja falsos negativos.
 
-- **Good:** nada que filtrar ni borrar; la depuración se apoya en `trace_id` y en el id de acción.
-- **Bad:** no se pueden reproducir conversaciones reales para depurar; hay que reproducir con casos sintéticos.
+**\[Corregido\]** En el prototipo (ADR-35) todo mensaje es texto libre, con tope de 1 MB de body y sin límite de 500 caracteres ni `ParamSpec`. Lo que sí se cumple: `ChatHandler` y `ChatUsecase` no loguean `req.Message` y las respuestas de error son genéricas ("JSON inválido", "error interno del servidor").
 
-#### Confirmation
+- Good: nada que filtrar ni borrar; la depuración se apoya en `trace_id` y en el id de acción.
+- Bad: no se pueden reproducir conversaciones reales para depurar; hay que reproducir con casos sintéticos.
 
-Revisión de logs y métricas durante una corrida de pruebas con mensajes que contienen datos personales de prueba: 0 apariciones. Revisar también los logs del gateway y del APM y las respuestas de error: 0 apariciones del texto del usuario.
+### Confirmation
 
-#### More Information
+Revisión de logs y métricas durante una corrida de pruebas con mensajes que contienen datos personales de prueba: 0 apariciones. Revisar también los logs del gateway y del APM y las respuestas de error: 0 apariciones del texto del usuario. Prototipo: revisión de `internal/delivery/chat_handler.go`.
 
-Relacionados: ADR-14, ADR-21, ADR-30.
+### More Information
 
----
-
-### ADR-33 · Alcance del catálogo inicial del chat y derivación de casos complejos a la agencia
+Refina el ADR-21 (métricas del chat sin contenido). Relacionados: ADR-14, ADR-21, ADR-30, ADR-35.
 
 ---
-status: accepted
-decision-makers: [Barragan, Esteban - Keegan, Ian - Tome, Micaela Luana - Tunesi, Lucia]
-consulted: [Catedra de Ing. Software]
----
 
-#### Context and Problem Statement
+## ADR-33 · Alcance del catálogo inicial del chat y derivación de casos complejos a la agencia
+
+- status: accepted
+- decision-makers: \[Barragan, Esteban - Keegan, Ian - Tome, Micaela Luana - Tunesi, Lucia\]
+- consulted: \[Cátedra de Ing. Software\]
+
+### Context and Problem Statement
 
 La consigna describe el chatbot como primer nivel de soporte para gestionar reprogramaciones, consultas de estado y problemas menores, delegando a la agencia solo los casos complejos. El sistema no expone una operación de reprogramación sobre proveedores: la reprogramación la ejecuta el proveedor o la agencia, y el usuario solo edita sus reservas manualmente (ADR-13). ¿Qué cubre el chat?
 
-#### Decision Drivers
+### Decision Drivers
 
 - Cumplir el requerimiento sin operaciones cuyo efecto sea difícil de revertir desde un menú rígido.
 - Alcance acotado del prototipo.
 - Reutilizar la agencia como único camino de derivación (ADR-12).
 
-#### Considered Options
+### Considered Options
 
 1. Solo consultas (opciones 1, 2, 3, 5), sin acciones ni derivación.
 2. Consultas, archivar/desarchivar (4) y pedir ayuda a la agencia (6); sin edición de reservas.
 3. Lo anterior más edición de reservas (reprogramaciones manuales) desde el chat.
 
-#### Decision Outcome
+### Decision Outcome
 
 Chosen option: **2**. Las consultas de estado y los problemas menores (archivar, revisar preferencias) se resuelven en el chat; la reprogramación y cualquier caso complejo se derivan con la opción 6, que reutiliza `AgencySupportUseCase` con el contexto del viaje. La Opción 1 no cubre la derivación que pide la consigna. La Opción 3 exige capturar varios campos y confirmar un efecto difícil de revertir con un menú numerado; se difiere.
 
-- **Good:** cubre consulta de estado, problemas menores y derivación; la derivación es la de ADR-12, con ticket provisional si la agencia falla.
-- **Bad:** el chat no reprograma por sí mismo; esto es una desviación explícita de la redacción de la consigna y debe aclararse en la entrega.
+**\[Corregido\]** En el prototipo (ADR-35) la derivación es solo textual: ante palabras clave críticas ("cancelar"/"cancel", "problema"/"problem", "urgente"/"urgent", "grave"/"serious") se devuelve `escalated: true` con un mensaje de derivación, sin invocar `AgencySupportUseCase` ni encolar `AGENCY_SUPPORT`. La clave de idempotencia, el límite de 3 solicitudes por viaje por hora y el ticket provisional pertenecen al diseño objetivo.
 
-#### Confirmation
+- Good: cubre consulta de estado, problemas menores y derivación; la derivación es la de ADR-12, con ticket provisional si la agencia falla.
+- Bad: el chat no reprograma por sí mismo; esto es una desviación explícita de la redacción de la consigna y debe aclararse en la entrega.
 
-Tests de cada opción del catálogo; prueba de la opción 6 con agencia caída (tarea `AGENCY_SUPPORT` y ticket provisional). Revisión con la cátedra de que la derivación cumple el requerimiento.
+### Confirmation
 
-#### More Information
+Tests de cada opción del catálogo; prueba de la opción 6 con agencia caída (tarea `AGENCY_SUPPORT` y ticket provisional). Revisión con la cátedra de que la derivación cumple el requerimiento. Prototipo: `scripts/demo_chat.sh` caso 3 (`escalated: true`).
 
-Reabrir si la cátedra exige que el chat modifique reservas: se agregaría una `ChatAction` con confirmación de dos pasos (ADR-29), sin cambiar el motor. La opción 6 usa `idempotency_key = agency:{user_id}:{trip_id}:{hash(mensaje)}:{ventana de 10 min}` en la tarea (ADR-16), de modo que reenviar un `state` viejo no duplica solicitudes a la agencia; además rige el límite de 3 solicitudes por viaje por hora (ADR-31). Relacionados: ADR-12, ADR-13, ADR-16, ADR-28, ADR-29, ADR-31.
+### More Information
 
----
-
-### ADR-34 · Autenticación de usuarios y sesión de la que el chat obtiene el `user_id`
+Reabrir si la cátedra exige que el chat modifique reservas: se agregaría una `ChatAction` con confirmación de dos pasos (ADR-29), sin cambiar el motor. La opción 6 usa `idempotency_key = agency:{user_id}:{trip_id}:{hash(mensaje)}:{ventana de 10 min}` en la tarea (ADR-16), de modo que reenviar un state viejo no duplica solicitudes a la agencia; además rige el límite de 3 solicitudes por viaje por hora (ADR-31). Relacionados: ADR-12, ADR-13, ADR-16, ADR-28, ADR-29, ADR-31, ADR-35.
 
 ---
-status: proposed
-decision-makers: [Barragan, Esteban - Keegan, Ian - Tome, Micaela Luana - Tunesi, Lucia]
-consulted: [Catedra de Ing. Software]
----
 
-#### Context and Problem Statement
+## ADR-34 · Autenticación de usuarios y sesión de la que el chat obtiene el user\_id
+
+- status: proposed
+- decision-makers: \[Barragan, Esteban - Keegan, Ian - Tome, Micaela Luana - Tunesi, Lucia\]
+- consulted: \[Cátedra de Ing. Software\]
+
+### Context and Problem Statement
 
 Las Iteraciones 5 y 6 dejan pendiente la autenticación de usuarios: ninguna la diseñó. SEC4, SEC2 (sesión autenticada cuyo email coincide con el destinatario, ADR-10) y todos los endpoints dependen de un `user_id` confiable. Sin este ADR, esa premisa queda sin sostén.
 
-#### Decision Drivers
+### Decision Drivers
 
 - SEC4: 0 acciones sin sesión autenticada.
 - 15 M de cuentas; autenticación en el borde para no cargar la base en el pico (S1).
 - Multirregión sin estado (ADR-15): la validación de sesión no debe depender de una sola región.
 - No custodiar contraseñas si no es necesario.
 
-#### Considered Options
+### Considered Options
 
 1. Autenticación propia (email y contraseña con hash) y sesiones en PostgreSQL.
 2. Proveedor de identidad externo (OIDC) y tokens de acceso de vida corta firmados, validados en el gateway sin consultar la base.
 3. Solo inicio de sesión social (Google/Apple) sin cuenta propia.
 
-#### Decision Outcome
+### Decision Outcome
 
-Proposed: **2**, a confirmar por el equipo. La Opción 1 obliga a custodiar contraseñas y a consultar la base en cada request. La Opción 3 depende de cada red y no sirve para quien no tenga cuenta social. Con la Opción 2, el gateway valida la firma, extrae `user_id` y lo propaga a los casos de uso; la revocación se apoya en vencimiento corto (por ejemplo 10 min) más refresco. El token incluye `sub` (user_id) y `email` (necesario para SEC2). Cada región cachea las claves públicas del IdP (JWKS), con el refresco fuera del camino de la request: la caída del IdP impide nuevos logins pero no invalida los tokens vigentes. Disponibilidad exigida al IdP: ≥ 99,99 % (para no comprometer A1, ≤ 5 min/mes), o aceptar el riesgo explícitamente.
+Proposed: **2**, a confirmar por el equipo. La Opción 1 obliga a custodiar contraseñas y a consultar la base en cada request. La Opción 3 depende de cada red y no sirve para quien no tenga cuenta social. Con la Opción 2, el gateway valida la firma, extrae `user_id` y lo propaga a los casos de uso; la revocación se apoya en vencimiento corto (por ejemplo 10 min) más refresco. El token incluye `sub` (user\_id) y `email` (necesario para SEC2). Cada región cachea las claves públicas del IdP (JWKS), con el refresco fuera del camino de la request: la caída del IdP impide nuevos logins pero no invalida los tokens vigentes. Disponibilidad exigida al IdP: ≥ 99,99 % (para no comprometer A1, ≤ 5 min/mes), o aceptar el riesgo explícitamente.
 
-- **Good:** validación local y sin estado, compatible con multirregión; no se guardan contraseñas.
-- **Bad:** dependencia de un proveedor externo; la revocación inmediata de un token no es posible dentro de su vencimiento.
+**\[Corregido\]** En el prototipo (ADR-35) la autenticación se omite: se usa el identificador fijo `trip-123` precargado en el servidor de desarrollo.
 
-#### Confirmation
+- Good: validación local y sin estado, compatible con multirregión; no se guardan contraseñas.
+- Bad: dependencia de un proveedor externo; la revocación inmediata de un token no es posible dentro de su vencimiento.
+
+### Confirmation
 
 Tests de autorización sobre todos los endpoints (incluido el chat) con token ausente, vencido y de otro usuario.
 
-#### More Information
+### More Information
 
-Reabrir si SEC2 exige revocación inmediata de sesión (ahí se agrega una lista de revocación en memoria replicada). El estado sigue siendo `proposed`, pero debe resolverse (confirmar o rechazar) antes de consolidar en los ADR generales; si queda propuesto, recibe el mismo tratamiento que tuvo el ADR-27 en la Iteración 5. Relacionados: ADR-10, ADR-15, ADR-22, ADR-29.
+Reabrir si SEC2 exige revocación inmediata de sesión (ahí se agrega una lista de revocación en memoria replicada). El estado sigue siendo `proposed`, pero debe resolverse (confirmar o rechazar) antes de consolidar en los ADR generales; si queda propuesto, recibe el mismo tratamiento que tuvo el ADR-27 en la Iteración 5. Relacionados: ADR-10, ADR-15, ADR-22, ADR-29, ADR-35.
 
 ---
 
-## Consolidación y trazabilidad (agregados de la Iteración 6)
+## ADR-35 · Alcance del prototipo del chat: subconjunto por palabras clave integrado con TripUsecase
+
+**\[Nuevo\]**
+
+- status: accepted
+- decision-makers: \[Barragan, Esteban - Keegan, Ian - Tome, Micaela Luana - Tunesi, Lucia\]
+- consulted: \[Cátedra de Ing. Software\]
+
+### Context and Problem Statement
+
+El diseño objetivo del chat (ADR-28 a ADR-34) incluye un menú numerado multi-paso, `state` en el cliente, registro de acciones, autenticación OIDC, rate limiting y derivación real a la agencia. El prototipo no implementa interfaz gráfica y tiene un alcance acotado. ¿Qué subconjunto se implementa para validar la integración vertical, y cómo se documenta la frontera con el diseño objetivo para que ADRs, iteración y código sean consistentes?
+
+### Decision Drivers
+
+- Alcance acotado del prototipo (sin UI, sin motor de diálogo multi-paso).
+- Validar de extremo a extremo la integración con un caso de uso real (CHAT1, SEC4 a nivel de handler).
+- Cumplir parcialmente el requerimiento de derivación (Avanzado B) y el bilingüismo es/en (M2).
+- Consistencia entre documentación y código: la frontera debe ser explícita.
+
+### Considered Options
+
+1. Implementar el diseño objetivo completo (menú numerado, state, registro de acciones, auth).
+2. Subconjunto: endpoint de turno único con atajos por palabras clave (es/en), integrado con `TripUsecase`, y derivación textual (`escalated`).
+3. Respuestas estáticas sin integración con casos de uso.
+
+### Decision Outcome
+
+Chosen option: **2**. Contrato implementado: `POST /api/chat` con `{message, lang}` y respuesta `{reply, escalated}`.
+
+- `ChatHandler` (`internal/delivery/chat_handler.go`): decodifica JSON, limita el body con `http.MaxBytesReader(w, r.Body, 1<<20)`, delega en `ChatUsecase` y no loguea el contenido.
+- `ChatUsecase` (`internal/usecase/chat_usecase.go`): evalúa palabras clave por subcadena sobre el mensaje en minúsculas; para la consulta de estado invoca `TripUsecase.GetItinerarySummary(ctx, "trip-123")` y extrae el destino real del JSON.
+- Derivación: las palabras clave críticas ("cancelar"/"cancel", "problema"/"problem", "urgente"/"urgent", "grave"/"serious") se evalúan **antes** que la consulta de estado, por lo que un mensaje que combina ambas se deriva.
+- Idioma: `lang = "en"` responde en inglés; cualquier otro valor, incluido vacío, se resuelve como español. La resolución es directa en `ChatUsecase`, sin pasar por el módulo i18n (refina el ADR-20).
+- Dominio: `ChatRequest` y `ChatResponse` (`internal/domain/chat.go`). Infraestructura: `cmd/devserver/main.go` con repositorio en memoria y el viaje `trip-123` precargado; puerto desde `PORT` (por defecto `:8080`).
+
+Las palabras clave son **exclusivas del prototipo**: el diseño objetivo es el menú numerado del ADR-28, sin interpretación de texto libre.
+
+La Opción 1 excede el alcance del prototipo. La Opción 3 no valida la integración vertical.
+
+**Códigos HTTP del prototipo:** 200 (respuesta procesada); 400 (JSON inválido o body > 1 MB; 413 sería más preciso y queda como mejora); 500 previsto pero no alcanzable hoy.
+
+**Fuera del prototipo:** UI, autenticación (ADR-34), menú numerado y `state` (ADR-28, ADR-30), registro de acciones (ADR-29), rate limiting y load shedding (ADR-31), validación `ParamSpec` y límite de 500 caracteres (ADR-32), derivación real a `AgencySupportUseCase` (ADR-33).
+
+- Good: endpoint compilable e integrado con un caso de uso real; bilingüe; verificable con `make demo`; frontera con el diseño objetivo explícita.
+- Bad: falsos positivos por subcadena ("no hay problema, quiero ver el estado de mi viaje" se deriva a la agencia; "trip" puede coincidir dentro de "strip"); el handler no valida el método HTTP (un GET sin body devuelve 400 en lugar de 405); los errores usan `text/plain` mientras los éxitos son JSON; solo se consulta el viaje `trip-123`.
+
+### Confirmation
+
+`scripts/demo_chat.sh` (`make demo`): caso 1 (saludo/idioma), caso 2 (estado con destino "Buenos Aires"), caso 3 (`escalated: true`, en español) y caso 4 (consulta de estado en inglés). Pendiente: caso automatizado de palabras clave críticas en inglés y pruebas de latencia p95 bajo carga.
+
+### More Information
+
+Reabrir y eliminar este ADR (o marcarlo superseded) cuando se implemente el motor de diálogo del diseño objetivo. Refina el ADR-20. Relacionados: ADR-20, ADR-28, ADR-29, ADR-30, ADR-31, ADR-32, ADR-33, ADR-34.
+
+---
+
+## Consolidación y trazabilidad (unificada, con los agregados de la Iteración 6)
+
+### Requerimientos funcionales
 
 | Requerimiento | ADRs |
-|---|---|
-| Avanzado B · Asistente virtual | 27 (superseded), 28, 29, 30, 31, 32, 33 |
-| RF-06 Resolución de problemas con la agencia | 05, 12, 24, 33 |
-| Autenticación de usuarios (pendiente de iteraciones 5 y 6) | 34 |
-| RF-03 Panel de viajes | 09, 11, 13, 29 |
-| RF-05 Ciclo de vida del viaje | 25, 29 |
-| RF-07 Notificación de cambios | 24, 29 |
-
-| Atributo de calidad | ADRs agregados |
-|---|---|
-| Rendimiento y latencia | 28, 31 |
-| Escalabilidad | 30, 31 |
-| Seguridad y privacidad | 29, 30, 32, 34 |
-| Evolucionabilidad y mantenibilidad | 28, 29, 33 |
-| Disponibilidad | 30, 34 |
-| Usabilidad e internacionalización | 28 |
-
-## Consolidación y trazabilidad
-
-| Requerimiento funcional | ADRs |
-|---|---|
+| --- | --- |
 | RF-01 Integración con terceros | 02, 06, 07, 16, 18 |
 | RF-02 Procesamiento de correo | 06, 14, 16, 22, 23 |
-| RF-03 Panel de viajes | 09, 11, 13 |
+| RF-03 Panel de viajes | 09, 11, 13, 29, 35 |
 | RF-04 Gestión manual | 13 |
-| RF-05 Ciclo de vida del viaje | 25 |
-| RF-06 Resolución de problemas con la agencia | 05, 12, 24 |
-| RF-07 Notificación de cambios | 24 |
+| RF-05 Ciclo de vida del viaje | 25, 29 |
+| RF-06 Resolución de problemas con la agencia | 05, 12, 24, 33, 35 |
+| RF-07 Notificación de cambios | 24, 29 |
 | RF-08 Filtros y whitelists | 14 |
 | RF-09 Compartir itinerarios | 10, 26 |
 | RF-10 Analítica de datos | 17 |
+| Avanzado B · Asistente virtual | 27 (superseded), 28, 29, 30, 31, 32, 33, 35 |
+| Autenticación de usuarios (pendiente de iteraciones 5 y 6) | 34 (proposed) |
 
-| Atributo de calidad (consigna) | ADRs |
-|---|---|
-| Rendimiento y latencia | 06, 09, 11, 25 |
-| Disponibilidad | 03, 15, 19 |
-| Escalabilidad | 04, 09, 16 |
+### Atributos de calidad
+
+| Atributo de calidad | ADRs |
+| --- | --- |
+| Rendimiento y latencia | 06, 09, 11, 25, 28, 31, 35 |
+| Disponibilidad | 03, 15, 19, 30, 34 |
+| Escalabilidad | 04, 09, 16, 30, 31 |
 | Interoperabilidad | 02, 18, 22, 26 |
-| Seguridad y privacidad | 08 (parcial), 10, 14, 17, 22, 23, 26 |
-| Evolucionabilidad y mantenibilidad | 01, 02, 18, 21, 27 |
-| Usabilidad e internacionalización | 11, 20, 24 |
-# ADRs de la Iteración 6
+| Seguridad y privacidad | 08 (parcial), 10, 14, 17, 22, 23, 26, 29, 30, 32, 34 |
+| Evolucionabilidad y mantenibilidad | 01, 02, 18, 21, 27 (superseded), 28, 29, 33, 35 |
+| Usabilidad e internacionalización | 11, 20, 24, 28, 35 |
 
-## Modificaciones a ADRs anteriores
+### Nota para la Iteración 6
 
-* **ADR-27:** estado cambia a `superseded by ADR-28`. Se selecciona la **Opción B (Asistente Virtual)** y la Opción A (recomendador) queda descartada del alcance.
-* **ADR-04:** refinado por **ADR-31** (el chat se incorpora como clase de tráfico de menor prioridad en el load shedding).
-* **ADR-12, ADR-20, ADR-21:** reutilizados sin modificaciones estructurales.
-
----
-
-## ADR-28 · Asistente virtual como menú numerado determinista (diseño objetivo)
-
-**Status:** accepted
-**Decision-makers:** Barragan, Esteban; Keegan, Ian; Tome, Micaela Luana; Tunesi, Lucia
-**Consulted:** Cátedra de Ing. Software
-
-#### Context and Problem Statement
-
-La consigna requiere incorporar un módulo avanzado y el ADR-27 dejó propuesta la elección. El chatbot (Opción B) actúa como primer nivel de soporte en un sistema con 15 M de cuentas y 2 M de usuarios activos por semana que maneja datos personales y debe resistir picos masivos (S1). ¿Cómo debe interpretar el asistente las solicitudes del usuario en el diseño completo?
-
-#### Decision Drivers
-
-* **CHAT1:** menú y pedido de parámetros ≤ 300 ms (p95); acción de lectura ≤ 800 ms (p95).
-* **SEC4:** 0 salida de datos personales hacia proveedores externos; 0 accesos no autorizados.
-* **CHAT3 / A2:** sin dependencias de terceros que puedan degradarse o caer durante una disrupción.
-* **Verificabilidad:** comportamiento determinista y comprobable al 100 %.
-
-#### Considered Options
-
-1. Modelo de lenguaje externo (LLM) con function calling.
-2. Detección de intención únicamente por palabras clave sobre texto libre.
-3. Menú numerado determinista con pedido de parámetros paso a paso (con palabras clave solo como atajo/orientación).
-
-#### Decision Outcome
-
-Chosen option: **3**, porque cumple latencia, costo variable nulo y privacidad sin introducir terceros en el camino crítico. La opción 1 se descarta por latencia de segundos, costo por mensaje y exposición de datos personales. La opción 2 se descarta como mecanismo único de producción por el riesgo de falsos positivos en acciones con efecto (archivar o contactar agencia), aunque se utiliza como subconjunto táctico inicial en el prototipo (ver **ADR-35**).
-
-* **Good:** latencia mínima, costo nulo, sin fuga de datos y determinismo total.
-* **Bad:** menor flexibilidad expresiva que un chat generativo.
-
-#### Confirmation
-
-Pruebas de carga (k6) sobre `POST /api/v1/chat` verificando latencia p95 ≤ 300 ms y flujos completos en ≤ 3 interacciones.
-
-#### More Information
-
-* Disparador de reevaluación: si más del 30 % de los mensajes mensuales caen en opción inválida (`chat.fallback_menu`), exponer el registro de acciones (ADR-29) como herramientas de un modelo de lenguaje.
-* Reemplaza al ADR-27. Relacionados: ADR-29, ADR-33, ADR-35.
-
----
-
-## ADR-29 · Registro declarativo de acciones sobre los casos de uso existentes
-
-**Status:** accepted
-**Decision-makers:** Barragan, Esteban; Keegan, Ian; Tome, Micaela Luana; Tunesi, Lucia
-**Consulted:** Cátedra de Ing. Software
-
-#### Context and Problem Statement
-
-Cada opción del menú debe ejecutar operaciones ya existentes en la aplicación (consulta de viajes, archivado, preferencias, soporte con agencia) sin duplicar lógica de negocio ni evadir controles de autorización.
-
-#### Decision Drivers
-
-* **CHAT2:** incorporar una nueva opción al chat en ≤ 1 día-persona sin modificar el motor (`ChatUseCase`).
-* **SEC4:** propagar el `user_id` autenticado a cada caso de uso.
-* Mantener baja complejidad operativa sin sumar microservicios.
-
-#### Considered Options
-
-1. Llamadas HTTP internas desde `ChatUseCase` hacia los propios endpoints REST.
-2. Registro declarativo en memoria de `ChatAction` que invoca los casos de uso en el mismo proceso.
-3. Microservicio independiente de chat.
-
-#### Decision Outcome
-
-Chosen option: **2**. Cada entrada `ChatAction` define su identificador, clave de localización, esquema de parámetros (`ParamSpec`) y función ejecutora que recibe el `user_id` de sesión e invoca directamente al caso de uso correspondiente (`TripQueryUseCase`, `TripCommandUseCase`, `NotificationUseCase`, `AgencySupportUseCase`).
-
-* **Good:** extensibilidad sin tocar el motor del chat; reutilización directa de reglas de negocio, control optimista y autorización.
-* **Bad:** el catálogo de acciones se despliega junto con el monolito modular/capas de aplicación.
-
-#### Confirmation
-
-Alta cronometrada de una opción de prueba en ≤ 1 día-persona con 0 cambios en `ChatUseCase`, más tests de autorización con `user_id` ajeno.
-
----
-
-## ADR-30 · Estado del diálogo conservado por el cliente
-
-**Status:** accepted
-**Decision-makers:** Barragan, Esteban; Keegan, Ian; Tome, Micaela Luana; Tunesi, Lucia
-**Consulted:** Cátedra de Ing. Software
-
-#### Context and Problem Statement
-
-El flujo multi-paso del menú numerado requiere recordar la opción elegida y los parámetros recolectados entre mensajes, manteniendo las capas de aplicación sin estado y replicadas en múltiples regiones (ADR-03, ADR-15).
-
-#### Decision Drivers
-
-* **CHAT3 / A1:** sobrevivir a failovers de región y despliegues Blue/Green (ADR-19) sin perder conversaciones.
-* **S1:** evitar escrituras en PostgreSQL primario por cada turno del chat (≈ 6 700 req/s en pico).
-* **SEC4:** impedir escalamiento de privilegios mediante manipulación del estado.
-
-#### Considered Options
-
-1. Estado en memoria local de cada instancia.
-2. Persistencia de sesiones en tabla `chat_sessions` en PostgreSQL.
-3. Estado compacto (`state` < 1 KB) devuelto al cliente y reenviado en cada mensaje.
-
-#### Decision Outcome
-
-Chosen option: **3**. El servidor retorna `state = {v, step, action, params, opts:[{n, id}], tries}` sin datos sensibles ni títulos. El `state` nunca actúa como credencial: en cada turno el servidor revalida parámetros con `ParamSpec` y autoriza contra el `user_id` de sesión. Un `state` nulo o malformado reinicia el diálogo devolviendo el menú con HTTP 200.
-
-* **Good:** cero carga de escritura en base de datos por turno; tolerancia total a failover.
-* **Bad:** sobrecarga de red < 1 KB por mensaje y revalidación completa en cada request.
-
-#### Confirmation
-
-Tests unitarios verificando tamaño ≤ 1 KB con 10 viajes, reinicio limpio ante `state` corrupto y rechazo de accesos ajenos ante `state` adulterado.
-
----
-
-## ADR-31 · Aislamiento del chat: rate limiting, prioridad baja en load shedding y timeouts
-
-**Status:** accepted
-**Decision-makers:** Barragan, Esteban; Keegan, Ian; Tome, Micaela Luana; Tunesi, Lucia
-**Consulted:** Cátedra de Ing. Software
-
-#### Context and Problem Statement
-
-Durante una disrupción masiva (S1), miles de usuarios abren el chat simultáneamente, compartiendo nodos de aplicación y réplicas de lectura con el panel principal (P2) y la ingesta (P1).
-
-#### Decision Drivers
-
-* **CHAT3:** degradación del p95 del panel ≤ 5 % aun con el chat al 10× de su carga normal.
-* Reutilizar mecanismos de protección del gateway (ADR-04) sin infraestructura dedicada.
-
-#### Considered Options
-
-1. Tratar el tráfico del chat con la misma prioridad que el panel.
-2. Rate limiting por usuario/IP, descarte prioritario (load shedding) en el gateway y timeouts acotados por acción.
-3. Clúster de nodos dedicado exclusivamente al chat.
-
-#### Decision Outcome
-
-Chosen option: **2**. Se establecen límites de 20 msg/min por usuario y 300 msg/min por IP, longitud máxima de 500 caracteres y timeout global de 2 s por acción (1,5 s para el intento síncrono de la opción 6 antes de encolar `AGENCY_SUPPORT`). Ante congestión, el gateway descarta primero el chat devolviendo `503 Service Unavailable` con código `chat.busy` y cabecera `Retry-After`.
-
-* **Good:** protege el panel y la ingesta sin sumar costos de infraestructura.
-* **Bad:** degradación deliberada del chat en picos extremos.
-
-#### Confirmation
-
-Prueba de carga combinada (k6) con ráfaga S1 y chat al 10× comprobando respuestas `503 chat.busy` y p95 del panel dentro del margen ≤ 5 %.
-
----
-
-## ADR-32 · Privacidad del chat: logs sin contenido y validación estricta de entrada
-
-**Status:** accepted
-**Decision-makers:** Barragan, Esteban; Keegan, Ian; Tome, Micaela Luana; Tunesi, Lucia
-**Consulted:** Cátedra de Ing. Software
-
-#### Context and Problem Statement
-
-Los usuarios pueden escribir datos personales o sensibles (nombres, códigos PNR, información médica o financiera) en el campo de texto del chat. Registrar esos textos en logs o telemetría violaría el principio de minimización (ADR-14, ADR-21).
-
-#### Decision Drivers
-
-* **SEC4:** 0 datos personales o textos de usuario almacenados en logs, trazas o métricas.
-* Mantener capacidad de diagnóstico operativo mediante identificadores técnicos.
-
-#### Considered Options
-
-1. Loguear el cuerpo completo de las peticiones para depuración.
-2. Loguear con expresiones regulares de enmascarado automático.
-3. Prohibir el registro del contenido del mensaje en todas las capas y validar estrictamente tamaño y tipo.
-
-#### Decision Outcome
-
-Chosen option: **3**. Ni el gateway, ni el APM/WAF ni `ChatHandler`/`ChatUsecase` registran `req.Message`. La observabilidad registra únicamente `trace_id`, identificador de acción, idioma, código de resultado y latencia. Las respuestas de error HTTP devuelven mensajes genéricos sin reflejar la entrada del usuario ni detalles internos.
-
-* **Good:** elimina por diseño la fuga de PII en logs.
-* **Bad:** la depuración requiere reproducir escenarios con entradas sintéticas.
-
-#### Confirmation
-
-Inspección de logs de aplicación y gateway tras ejecutar baterías de prueba con datos personales ficticios verificando 0 ocurrencias.
-
----
-
-## ADR-33 · Alcance del catálogo inicial del chat y derivación de casos complejos a la agencia
-
-**Status:** accepted
-**Decision-makers:** Barragan, Esteban; Keegan, Ian; Tome, Micaela Luana; Tunesi, Lucia
-**Consulted:** Cátedra de Ing. Software
-
-#### Context and Problem Statement
-
-La consigna menciona que el chatbot gestiona reprogramaciones, consultas de estado y problemas menores, delegando casos complejos a la agencia. Sin embargo, el dominio de Trotamundos no ejecuta reprogramaciones automáticas sobre aerolíneas u hoteles (las reservas externas son de solo lectura o edición manual del usuario, ADR-13).
-
-#### Decision Drivers
-
-* Evitar operaciones destructivas o difíciles de revertir desde una interfaz conversacional acotada.
-* Reutilizar el flujo resiliente de soporte con agencia (ADR-12).
-
-#### Considered Options
-
-1. Limitar el bot exclusivamente a consultas de lectura.
-2. Cubrir consultas, archivado/desarchivado (opción 4) y derivación estructurada a la agencia (opción 6).
-3. Permitir modificación/reprogramación directa de reservas desde el chat.
-
-#### Decision Outcome
-
-Chosen option: **2**. El bot resuelve consultas y acciones reversibles menores (archivar) y canaliza cualquier reprogramación o incidente complejo mediante la opción 6, invocando `AgencySupportUseCase` con clave de idempotencia `agency:{user_id}:{trip_id}:{hash(mensaje)}:{ventana 10 min}` y límite de 3 solicitudes por viaje por hora. Se documenta explícitamente este desvío controlado respecto de la redacción de la consigna.
-
-* **Good:** garantiza entrega confiable a la agencia (con ticket provisional ante fallas) sin riesgo de corrupción de itinerarios.
-* **Bad:** el usuario no reprograma directamente dentro del chat.
-
-#### Confirmation
-
-Tests de idempotencia y fault injection sobre `AgencyAdapter` verificando generación de ticket provisional y encolado de `AGENCY_SUPPORT`.
-
----
-
-## ADR-34 · Autenticación de usuarios mediante proveedor OIDC y tokens de vida corta
-
-**Status:** proposed
-**Decision-makers:** Barragan, Esteban; Keegan, Ian; Tome, Micaela Luana; Tunesi, Lucia
-**Consulted:** Cátedra de Ing. Software
-
-#### Context and Problem Statement
-
-Tanto el chat (SEC4) como los enlaces compartidos (SEC2, ADR-10) y los endpoints del panel requieren un `user_id` y un `email` verificados, aspecto que quedó abierto en la Iteración 5.
-
-#### Decision Drivers
-
-* **SEC4 / SEC2:** 0 acciones ejecutadas sin identidad autenticada.
-* **S1 / A1:** validación sin estado en el borde para evitar consultas a PostgreSQL por request y soportar multirregión.
-
-#### Considered Options
-
-1. Gestión propia de contraseñas y sesiones en PostgreSQL.
-2. Proveedor de identidad externo (OIDC) con tokens JWT de vida corta validados en el gateway mediante claves JWKS cacheadas por región.
-3. Únicamente login social sin cuenta propia.
-
-#### Decision Outcome
-
-Proposed: **2**, pendiente de confirmación final del equipo. El gateway valida la firma del token localmente con las claves públicas cacheadas y propaga `sub` (`user_id`) y `email` a los casos de uso.
-
-* **Good:** validación stateless compatible con multirregión y cero custodia de contraseñas.
-* **Bad:** dependencia de disponibilidad del IdP externo para emisión de nuevos tokens (exige SLA ≥ 99,99 %).
-
-#### Confirmation
-
-Tests de autorización rechazando con `401` peticiones sin token, con token expirado o firma inválida.
-
----
-
-## ADR-35 · Prototipo funcional acotado del chatbot por palabras clave integrado al dominio
-
-**Status:** accepted
-**Decision-makers:** Barragan, Esteban; Keegan, Ian; Tome, Micaela Luana; Tunesi, Lucia
-**Consulted:** Cátedra de Ing. Software
-
-#### Context and Problem Statement
-
-Para la entrega técnica del prototipo en Go bajo Clean Architecture, implementar la totalidad del diseño objetivo (menú numerado multi-paso con `state` en cliente, widget frontend, autenticación OIDC y cola asíncrona completa de agencia) excede el alcance táctico de validación. Asimismo, un prototipo basado exclusivamente en respuestas estáticas desconectadas del backend comprometería la coherencia arquitectónica entre documentación y código.
-
-#### Decision Drivers
-
-* Mantener estricta coherencia entre lo documentado y el código ejecutable del repositorio.
-* Validar la integración real entre capas (`delivery` → `usecase` → `domain`) sin acoplar infraestructura innecesaria.
-* Disponer de un entorno autocontenido en memoria (`cmd/devserver`) y pruebas automatizadas reproducibles (`make demo`).
-
-#### Considered Options
-
-1. Implementar únicamente un stub con respuestas hardcoded sin tocar casos de uso del dominio.
-2. Implementar el motor completo de menú numerado, estado multi-turno y OIDC en el prototipo.
-3. Implementar un subconjunto operativo basado en palabras clave con soporte bilingüe (`es`/`en`), conectado a `TripUsecase` real y derivación textual (`escalated`).
-
-#### Decision Outcome
-
-Chosen option: **3**. El prototipo expone `POST /api/chat` mediante `ChatHandler` (con límite defensivo `MaxBytesReader` de 1 MB y sin registrar contenido de mensajes, alineado con ADR-32) y delega en `ChatUsecase`. Este caso de uso:
-
-1. Detecta intenciones críticas (`cancelar`, `problema`, `urgente`, `grave`) devolviendo `escalated: true` como derivación textual hacia la agencia.
-2. Ante consultas de estado (`estado`, `viaje`), invoca `TripUsecase.GetItinerarySummary(ctx, "trip-123")`, deserializa el JSON del itinerario almacenado y construye la respuesta incluyendo dinámicamente el destino real del viaje.
-3. Localiza las respuestas en español (`es`) o inglés (`en`) según el parámetro `lang` de `ChatRequest`.
-
-Quedan explícitamente delimitados fuera de este prototipo (permaneciendo como diseño objetivo en ADR-28 a ADR-34): la interfaz gráfica, la autenticación de sesión (`user_id` real, reemplazado por el viaje de prueba `trip-123`), el mantenimiento de `state` multi-paso y el encolado asíncrono de tickets en `AgencySupportUseCase`.
-
-* **Good:** código limpio, compilable, 100 % consistente con la documentación y verificable automáticamente mediante `scripts/demo_chat.sh` (`make demo`).
-* **Bad:** cobertura funcional acotada a consultas de estado de un viaje de ejemplo y derivación textual sin persistencia de tickets.
-
-#### Confirmation
-
-Ejecución exitosa de `make demo` (`scripts/demo_chat.sh`), verificando código HTTP 200, extracción dinámica del destino desde `TripUsecase`, localización en `es`/`en` y activación de `"escalated":true` ante escenarios complejos.
-
----
-
-## Consolidación y trazabilidad (agregados de la Iteración 6)
-
-| Requerimiento | ADRs |
-| --- | --- |
-| Avanzado B · Asistente virtual | 27 (*superseded*), 28, 29, 30, 31, 32, 33, 35 |
-| RF-06 Resolución de problemas con la agencia | 05, 12, 24, 33, 35 |
-| Autenticación de usuarios (pendiente de iteraciones 5 y 6) | 34 |
-| RF-03 Panel de viajes | 09, 11, 13, 29, 35 |
-| RF-05 Ciclo de vida del viaje | 25, 29 |
-| RF-07 Notificación de cambios | 24, 29 |
-
-| Atributo de calidad | ADRs agregados |
-| --- | --- |
-| Rendimiento y latencia | 28, 31, 35 |
-| Escalabilidad | 30, 31 |
-| Seguridad y privacidad | 29, 30, 32, 34 |
-| Evolucionabilidad y mantenibilidad | 28, 29, 33, 35 |
-| Disponibilidad | 30, 34 |
-| Usabilidad e internacionalización | 28, 35 |
+Para que el documento de la iteración quede alineado con estos ADRs, la Decisión A debe decir que las palabras clave son alcance exclusivo del prototipo (ADR-35) y no un atajo del sistema completo, y la tabla de "Decisiones previas que esta iteración refina" debe incluir ADR-20 y ADR-21 como refinados (por ADR-35 y ADR-32 respectivamente).
